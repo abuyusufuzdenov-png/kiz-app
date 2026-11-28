@@ -3643,6 +3643,14 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         if (knownUnit) {
           const detail = (knownUnit.article || knownUnit.barcode || "Экземпляр") + (knownUnit.box ? " · короб " + knownUnit.box : "");
           const title = mark && mark[1].supply !== supply ? "Уже учтено в другой поставке" : "Уже учтено";
+          if (kind === "pieces" && data.waitQr && identity && mark?.[1].identity === identity) {
+            commit({ ...data,...resetProduct() },space);
+            const next = "Вещь пропущена. Сканируйте штрихкод следующего товара.";
+            note("warn",title + ". КИЗ уже сохранён: " + detail + ". " + next);
+            renderStation(); beep("lookupFound"); flash("warn","!",title,next);
+            if (!camOn) focusScan();
+            return;
+          }
           note("warn",title + ". Код уже сохранён: " + detail); beep("lookupFound"); flash("warn","✓",title,detail); return;
         }
         if (isCountFormat(kind)) return scanCount(v,identity,space);
