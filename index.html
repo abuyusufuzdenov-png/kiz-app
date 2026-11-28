@@ -1655,8 +1655,17 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   });
   scan.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === "Tab") {
-      sawEnter = true; clearTimeout(autoTimer);
-      if (scan.value.trim() || e.key === "Enter") { e.preventDefault(); const v = resolved(); scan.value = ""; resetBuf(); process(v); }
+      clearTimeout(autoTimer);
+      // Some handheld scanners send Enter followed immediately by Tab.
+      if (mode === "ozon" && e.key === "Tab" && !scan.value && performance.now() - lastOzonEnter < 120) {
+        e.preventDefault(); lastOzonEnter = -Infinity; return;
+      }
+      if (scan.value.trim() || e.key === "Enter") {
+        e.preventDefault();
+        const v = resolved();
+        scan.value = ""; resetBuf(); fastCount = 0; process(v);
+        if (mode === "ozon" && e.key === "Enter") lastOzonEnter = performance.now();
+      }
       return;
     }
     // GS separator from scanners comes as Ctrl+] or as a raw GS char
@@ -1675,15 +1684,17 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     }
   });
   // Scanners that don't send Enter: if characters arrived at scanner speed, submit after a short pause
-  let lastKey = 0, fastCount = 0, autoTimer = null, sawEnter = false;
+  let lastKey = 0, fastCount = 0, autoTimer = null, lastOzonEnter = -Infinity;
   // called for every character, also for ones the page inserts itself (Latin replacement), so auto-submit keeps working
-  function kick() {
+  function kick(event) {
     const now = performance.now();
+    const wholeScan = mode === "ozon" && event?.inputType === "insertText" && !event.isComposing &&
+      event.data?.length >= 6 && event.data.length === scan.value.length;
     if (now - lastKey < 60) fastCount++; else fastCount = 0;
     lastKey = now;
     clearTimeout(autoTimer);
     autoTimer = setTimeout(() => {
-      if (fastCount >= 5 && scan.value.trim().length >= 6) { const v = resolved(); scan.value = ""; resetBuf(); process(v); }
+      if ((wholeScan || fastCount >= 5) && scan.value.trim().length >= 6) { const v = resolved(); scan.value = ""; resetBuf(); process(v); }
       fastCount = 0;
     }, 400);
   }
@@ -3251,6 +3262,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       return old;
     }
     function writeSpace(space) {
+      clearCompletedPiece(space);
       try { localStorage.setItem(workspaceKey,JSON.stringify(space)); }
       catch (err) { throw Error("Не удалось сохранить изменение на устройстве. Скачайте текущую сборку."); }
       // A successful migration has made the two previous storage entries redundant.
@@ -3294,6 +3306,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     // Printed Ozon unit labels such as ii50315796656 can occur in old, manually learned catalogues.
     function isOzonUnitLabel(code) { return /^ii\d{11}$/i.test(code); }
     function restoreStation(nextKind = kind, space = workspace()) {
+      // Older sessions may still be asking for a KIZ already linked on another device.
+      if (clearCompletedPiece(space)) writeSpace(space);
       const saved = space[nextKind] || null;
       const parsed = saved ? readTemplate(b64ToBuf(saved.b64)) : null;
       if (parsed) parsed.fingerprint = hashStr(saved.b64);
@@ -3320,7 +3334,13 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     }
     function supplyId() { return template.fingerprint + "/" + (data.epoch || 0); }
     function activeMarks(space) { return Object.entries(space.marks).filter(([,m]) => !m.removed); }
-    function byQr(space,qr) { return activeMarks(space).filter(([,m]) => qrKey(m.qr) === qrKey(qr)); }
+    function byQr(space,qr) { return activeMarks(space).filter(([,m]) => m.qr && qrKey(m.qr) === qrKey(qr)); }
+    function clearCompletedPiece(space) {
+      const piece = space.pieces;
+      if (!piece?.waitQr || !byQr(space,piece.waitQr).length) return false;
+      Object.assign(piece,resetProduct());
+      return true;
+    }
     function newerStamp(previous) { return Math.max(Date.now(),(previous?.t || 0) + 1); }
     function rememberArticle(space,barcode,article,name = "") {
       const key = barcodeKey(barcode), old = space.catalog[key];
@@ -3366,9 +3386,10 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       const update = existing ? {} : buildPiece(qr);
       mark.existing = !!existing;
       space.marks[key] = mark; rememberArticle(space,data.barcode,data.article);
-      commit({ ...data, ...update, ...resetProduct(), waitQr:"" },space);
+      commit({ ...data, ...update, ...resetProduct() },space);
       hideMsg(); renderStation(); beep("kiz"); note("ok","Экземпляр собран. Сканируйте штрихкод следующего товара.");
       flash("ok","✓",mark.article,"QR и КИЗ сохранены");
+      if (!camOn) focusScan();
     }
     let registerContext = "", registerFilterSupply = "";
     function renderRegister(space) {
@@ -3754,6 +3775,10 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     }
     function renderStation() {
       if (mode !== "ozon") return;
+      renderOzon();
+      camUpdate();
+    }
+    function renderOzon() {
       const counts = isCountFormat(kind);
       const products = kind === "products";
       $("title").textContent = products ? "Ozon · товары по артикулам" : "Ozon · состав грузомест";
@@ -3799,6 +3824,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       const counted = counts && data ? countedRows().filter((r) => r.qty > 0) : [];
       const inBox = counted.filter((r) => r.box === data?.box);
       const sum = (list) => list.reduce((n,r) => n + r.qty, 0);
+      if (!checking) renderScanPrompt(counts,products,draft,barcode,inBox);
       const total = !data ? 0 : counts ? sum(counted) : template.rows.filter((r) => r.qr).length + data.items.length;
       $("ozexport").disabled = !total;
       if (data) {
@@ -3816,6 +3842,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         const view = inventory(space); showArticles(view);
         if (checking) { showAudit(view,false); return; }
       }
+    }
+    function renderScanPrompt(counts,products,draft,barcode,inBox) {
       if (counts && data && (data.box || products) && data.withMarks) {
         scan.placeholder = draft ? "КИЗ с маркировки" : "Штрихкод товара";
         $("step").className = draft ? "step kiz" : "step";
