@@ -480,7 +480,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       <button id="ozyes" type="button">Открыть новый</button><button id="ozno" type="button">Отмена</button>
     </div>
     <div id="ozcontrols" hidden>
-      <label class="ozswitch" id="ozcountmarklabel" hidden><input id="ozcountmarks" type="checkbox"> Собирать КИЗ по артикулам</label>
+      <label class="ozswitch" id="ozcountmarklabel" hidden><input id="ozcountmarks" type="checkbox"><span id="ozmarkcaption">Собирать КИЗ по артикулам</span></label>
       <div class="ozfields">
         <label id="ozboxlabel">Грузоместо<select id="ozbox"></select></label>
         <label id="ozartlabel" hidden>Артикул товара<input id="ozarticle" autocomplete="off"></label>
@@ -3249,6 +3249,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         const old = same && previous.items.find((r) => r.r === previous.selected);
         const selected = old && groups.get(groupKey(old));
         selection = selected ? countSelection(selected) : { ...resetProduct(), selected:null, zone:"" };
+      } else if (same && previous.withMarks === false) {
+        selection.withMarks = false;
       }
       return { ...version, clock, box, ...selection, items:[...rows.values()], ...(counts ? { history, withMarks:!!(same && previous.withMarks), countDraft:same ? previous.countDraft || null : null } : {}) };
     }
@@ -3357,9 +3359,10 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       return "01" + match[1] + "21" + serial;
     }
     function captureQr(value) {
-      if (!data.article) throw Error("Загрузите карточки Ozon или введите артикул товара один раз.");
+      const withMarks = data.withMarks !== false;
+      if (withMarks && !data.article) throw Error("Загрузите карточки Ozon или введите артикул товара один раз.");
       if (value.length > 32767) throw Error("QR-код слишком длинный для ячейки Excel.");
-      if (/^01\d{14}21/.test(value) || value.includes(GS)) throw Error("Считан КИЗ. Сейчас сканируйте QR Ozon, затем КИЗ этой вещи.");
+      if (/^01\d{14}21/.test(value) || value.includes(GS)) throw Error("Считан КИЗ. Сейчас сканируйте QR Ozon с наклейки экземпляра.");
       if (isOzonUnitLabel(data.barcode)) throw Error("На первом шаге считан QR экземпляра. Нажмите «Сменить товар» и сканируйте штрихкод товара.");
       const space = workspace(), rows = template.rows.concat(data.items), key = barcodeKey(value);
       const old = rows.find((r) => r.qr && qrKey(r.qr) === qrKey(value));
@@ -3369,7 +3372,13 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       if (byQr(space,value).length) throw Error("Этот QR Ozon уже связан с КИЗ.");
       if (old && (old.box !== data.box || (old.barcode && barcodeKey(old.barcode) !== barcodeKey(data.barcode)) || (old.article && old.article !== data.article)))
         throw Error("Этот QR уже записан для другого товара или короба.");
-      commit({ ...data, waitQr:value }); hideMsg(); renderStation(); beep("barcode");
+      if (withMarks) {
+        commit({ ...data, waitQr:value }); hideMsg(); renderStation(); beep("barcode");
+      } else {
+        const label = data.article || data.barcode;
+        commit({ ...data,...buildPiece(value),...resetProduct() },space);
+        pieceSaved("QR сохранён",label);
+      }
     }
     function finishPiece(code) {
       const identity = markingIdentity(code);
@@ -3378,7 +3387,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       if (activeMarks(space).some(([,m]) => m.identity === identity)) throw Error("Этот КИЗ уже сохранён. Проверьте маркировку экземпляра.");
       if (byQr(space,qr).length) throw Error("Этот QR Ozon уже связан с КИЗ. Нажмите «Сменить товар».");
       const key = JSON.stringify([qrKey(qr),identity]);
-      const mark = { t:newerStamp(space.marks[key]), identity, code, qr, box:data.box, barcode:data.barcode, article:data.article,
+      const mark = { t:Math.max(nextTime(),newerStamp(space.marks[key])), identity, code, qr, box:data.box, barcode:data.barcode, article:data.article,
         supply:supplyId(), fileName:data.fileName };
       const existing = template.rows.concat(data.items).find((r) => r.qr && qrKey(r.qr) === qrKey(qr));
       if (existing && (existing.box !== data.box || (existing.barcode && barcodeKey(existing.barcode) !== barcodeKey(data.barcode)) || (existing.article && existing.article !== data.article)))
@@ -3386,9 +3395,12 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       const update = existing ? {} : buildPiece(qr);
       mark.existing = !!existing;
       space.marks[key] = mark; rememberArticle(space,data.barcode,data.article);
-      commit({ ...data, ...update, ...resetProduct() },space);
-      hideMsg(); renderStation(); beep("kiz"); note("ok","Экземпляр собран. Сканируйте штрихкод следующего товара.");
-      flash("ok","✓",mark.article,"QR и КИЗ сохранены");
+      commit({ ...data, ...update, clock:Math.max(mark.t,update.clock || 0), ...resetProduct() },space);
+      pieceSaved("QR и КИЗ сохранены",mark.article);
+    }
+    function pieceSaved(detail,article) {
+      note("ok","Экземпляр собран. Сканируйте штрихкод следующего товара."); renderStation(); beep("kiz");
+      flash("ok","✓",article,detail);
       if (!camOn) focusScan();
     }
     let registerContext = "", registerFilterSupply = "";
@@ -3638,7 +3650,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         const matches = activeMarks(space).filter(([,m]) => (identity && m.identity === identity) || qrKey(m.qr) === qr);
         const mark = matches.find(([,m]) => m.supply === supply) || matches[0];
         // At the QR step an imported unit can still receive its first marking code.
-        const knownUnit = mark?.[1] || (kind === "pieces" && (!data.barcode || data.waitQr) &&
+        const knownUnit = mark?.[1] || (kind === "pieces" && (!data.barcode || data.waitQr || data.withMarks === false) &&
           template.rows.concat(data.items).find((r) => r.qr && qrKey(r.qr) === qr));
         if (knownUnit) {
           const detail = (knownUnit.article || knownUnit.barcode || "Экземпляр") + (knownUnit.box ? " · короб " + knownUnit.box : "");
@@ -3792,8 +3804,9 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       $("title").textContent = products ? "Ozon · товары по артикулам" : "Ozon · состав грузомест";
       const space = workspace();
       if (audit && (!data || audit.kind !== kind || audit.supply !== supplyId())) { audit = null; saveAudit(); hideMsg(); }
-      $("ozcountmarklabel").hidden = !counts || !data;
-      $("ozcountmarks").checked = !!data?.withMarks;
+      $("ozcountmarklabel").hidden = !data;
+      $("ozmarkcaption").textContent = counts ? "Собирать КИЗ по артикулам" : "Сканировать КИЗ после QR";
+      $("ozcountmarks").checked = counts ? !!data?.withMarks : data?.withMarks !== false;
       $("ozcountmarks").disabled = !!pending || !!audit?.active;
       $("ozlookupbar").hidden = !data;
       $("ozlookup").disabled = !!pending;
@@ -3874,6 +3887,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       scan.placeholder = !data ? "Загрузите шаблон Ozon" : !data.box ? "Штрихкод грузоместа" : ["","Штрихкод товара","QR Ozon","КИЗ с маркировки"][stage];
       $("step").className = stage > 1 ? "step kiz" : "step";
       const hint = !data ? "Загрузите шаблон Ozon для товаров по артикулам, QR по экземплярам или количества по коробам." : !data.box ? "Сканируйте этикетку короба или выберите его из списка."
+        : data.withMarks === false ? (stage === 1 ? "Для каждой вещи сканируйте штрихкод товара и QR Ozon." : (data.article || barcode) + " · После QR прибавится 1 шт.")
         : stage === 1 ? "Для каждого экземпляра: штрихкод товара → QR Ozon → КИЗ."
         : !data.article ? "Штрихкод " + barcode + ". Загрузите карточки Ozon или введите артикул один раз."
         : stage === 3 ? data.article + " · QR " + data.waitQr : data.article + " · " + barcode;
@@ -3890,13 +3904,14 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         if (!data) return;
         if (data.waitQr) { commit({ ...data, waitQr:"" }); renderStation(); focusScan(); return; }
         const space = workspace(), pair = latestMark(space);
-        if (pair) {
+        const last = data.items.at(-1);
+        const lastTime = last ? entriesOf(data)["q:" + qrKey(last.qr)]?.t || 0 : 0;
+        if (pair && (!last || pair[1].qr === last.qr || pair[1].t >= lastTime)) {
           const [key,m] = pair; space.marks[key] = { t:newerStamp(m), removed:true };
           const update = m.existing ? {} : { ...eventEdit("q:" + qrKey(m.qr),{removed:true}), items:data.items.filter((r) => qrKey(r.qr) !== qrKey(m.qr)) };
           commit({ ...data,...update,...resetProduct() },space); renderStation(); note("warn","Последняя привязка КИЗ отменена."); focusScan(); return;
         }
-        if (!data.items.length) return;
-        const last = data.items[data.items.length - 1];
+        if (!last) return;
         commit({ ...data, ...eventEdit("q:" + qrKey(last.qr),{ removed:true }), items: data.items.slice(0,-1) }); renderStation();
         note("warn","Последний QR-код удалён из шаблона."); focusScan();
       });
@@ -3952,8 +3967,14 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     $("ozyes").addEventListener("click", () => run(installPending));
     $("ozno").addEventListener("click", () => { pending = null; renderStation(); focusScan(); });
     $("ozcountmarks").addEventListener("change",() => run(() => {
-      if (!isCountFormat(kind) || !data) return;
-      commit({ ...data,withMarks:$("ozcountmarks").checked,countDraft:null }); hideMsg(); renderStation(); focusScan();
+      if (!data || pending || audit?.active) return;
+      const withMarks = $("ozcountmarks").checked;
+      const repeatQr = kind === "pieces" && data.waitQr && !withMarks;
+      const draft = kind === "pieces" ? {waitQr:""} : {countDraft:null};
+      commit({ ...data,withMarks,...draft });
+      if (repeatQr) note("warn","Чтобы добавить эту вещь без КИЗ, ещё раз сканируйте её QR Ozon.");
+      else hideMsg();
+      renderStation(); focusScan();
     }));
     $("ozbox").addEventListener("change", (e) => run(() => chooseBox(e.target.value)));
     $("ozchange").addEventListener("click", () => run(() => chooseBox(data.box)));
