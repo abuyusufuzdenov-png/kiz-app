@@ -434,6 +434,25 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   .ozpanel { padding: 10px; gap: 8px; }
   .ozbar button { min-height: 44px; }
 }
+#pendingtools { display: grid; gap: 8px; }
+#pendingtools h2 { margin: 0; }
+#pendingpaper { display: none; }
+@page pendingA5 { size: A5 portrait; margin: 9mm; }
+@media print {
+  body.print-pending { margin: 0; padding: 0; background: white; color: black; }
+  body.print-pending::before, body.print-pending > :not(#pendingpaper) { display: none !important; }
+  body.print-pending #pendingpaper { display: block; page: pendingA5; font: 10pt/1.3 Arial, sans-serif; }
+  #pendingpaper section + section { break-before: page; }
+  #pendingpaper table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; }
+  #pendingpaper thead { display: table-header-group; }
+  #pendingpaper tr { display: table-row; break-inside: avoid; }
+  #pendingpaper :is(td,th) { display: table-cell; color: black; background: white; padding: 2mm 1mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; border: 0; border-bottom: .2mm solid #bbb; font: inherit; letter-spacing: normal; text-transform: none; }
+  #pendingpaper th { font-weight: bold; }
+  #pendingpaper .sheet-title { font-size: 13pt; border-bottom: .4mm solid black; }
+  #pendingpaper small { display: block; font-size: 8.5pt; }
+  #pendingpaper .label-no { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #pendingpaper .label-no strong { font-size: 12pt; }
+}
 </style>
 </head>
 <body>
@@ -583,6 +602,17 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     </details>
   </section>
 
+  <section class="shopdocs fbsonly" id="pendingtools" hidden aria-labelledby="pendingtitle">
+    <h2 id="pendingtitle">Несобранные заказы</h2>
+    <div class="file" id="pendingcount"></div>
+    <div class="gbtns">
+      <button type="button" id="pendinglist">Список на А5</button>
+      <button type="button" id="pendinglabels">Стикеры из PDF WB</button>
+    </div>
+    <input type="file" id="pendingfiles" class="vh" tabindex="-1" multiple accept=".pdf,application/pdf" aria-label="Исходные PDF со стикерами WB">
+    <div class="file" id="pendingstatus" role="status"></div>
+  </section>
+
   <button type="button" class="donetoggle fbsonly mobonly" id="donetoggle" hidden></button>
   <div class="tablebox fbsonly">
     <table>
@@ -691,6 +721,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <div class="cambtns"><button type="button" id="torch" hidden>Фонарик</button><button type="button" id="camclose">Закрыть</button></div>
   </div>
 </div>
+<div id="pendingpaper"></div>
 <script src="xlsx.full.min.js"></script>
 <script>
 (function () {
@@ -1758,13 +1789,17 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     } catch (err) { fail(err.message || "Не удалось загрузить размеры."); }
   });
 
-  async function pickingSizes(file) {
+  async function openWbPdf(bytes) {
     const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/build/";
     let pdfjs;
     try { pdfjs = await import(base + "pdf.mjs"); }
     catch { throw Error("Не удалось открыть модуль PDF. Проверьте интернет и повторите загрузку."); }
     pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.mjs";
-    const task = pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()), isEvalSupported:false});
+    return pdfjs.getDocument({data:bytes, isEvalSupported:false});
+  }
+
+  async function pickingSizes(file) {
+    const task = await openWbPdf(new Uint8Array(await file.arrayBuffer()));
     const items = new Map();
     try {
       const pdf = await task.promise;
@@ -2172,6 +2207,10 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       '<div class="rrow"><span>' + esc(shop.label) + " · " + esc(rowLabel(r)) + " · стикер " + esc(r.sticker) + " · " + esc(r.article || "") + (r.kiz ? " · с КИЗ" : "") + '</span><button type="button" data-shop="' + shop.id + '" data-restore="' + r.r + '">Вернуть</button></div>').join("") : "";
     const rows = displayed.flatMap((shop) => shop.rows);
     const done = rows.filter((r) => r.kiz).length, total = rows.length;
+    $("pendingtools").hidden = demo;
+    $("pendingcount").textContent = (scope === "all" && visible.length > 1 ? "Все магазины" : visible[0]?.label || "") + " · без КИЗ: " + (total - done);
+    $("pendinglist").disabled = done === total;
+    $("pendinglabels").disabled = done === total || labelsBusy;
     $("shops").dataset.loaded = loaded.length;
     $("shops").innerHTML = shops.map((shop) => {
       const filled = shop.rows.filter((r) => r.kiz).length;
@@ -2606,6 +2645,95 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     // short demo of every sound: box, barcode, KIZ, deletion, 100 pcs, FBS complete, error
     ["box", "barcode", "kiz", "del", "hundred", "complete", false].forEach((k, i) => setTimeout(() => beep(k), i * 1600));
     scan.focus({ preventScroll: true });
+  });
+
+  // WB FBS picking remainder, in the same order for both printouts.
+  let labelsBusy = false;
+  const pendingOrder = new Intl.Collator("ru", {numeric:true});
+  function pendingGroups() {
+    return visibleShops().map(shop => {
+      mergeOtherTab(shop);
+      const rows = shop.rows.filter(r => !r.kiz).map(r => ({
+        order:r.order, sticker:r.sticker.replace(/\s/g,""), article:r.article, name:r.name, size:sizeOf(shop,r)
+      })).sort((a,b) => pendingOrder.compare(a.article,b.article) || pendingOrder.compare(a.size,b.size) ||
+        pendingOrder.compare(a.sticker,b.sticker));
+      return { id:shop.id, generation:shop.resetId, label:shop.label, rows };
+    }).filter(group => group.rows.length);
+  }
+  $("pendinglist").addEventListener("click", () => {
+    const groups = pendingGroups();
+    render();
+    if (!groups.length) return;
+    $("pendingpaper").innerHTML = groups.map(({label, rows}) => {
+      const lines = rows.map(r => '<tr><td>' + esc(r.order || "—") + '</td><td><b>' + esc(r.article || "—") +
+        '</b><small>' + esc(r.name) + '</small></td><td>' + esc(r.size || "—") + '</td><td class="label-no">' +
+        esc(r.sticker.slice(0,-4)) + ' <strong>' + esc(r.sticker.slice(-4)) + '</strong></td></tr>').join("");
+      return '<section><table><colgroup><col style="width:21%"><col style="width:38%"><col style="width:15%"><col style="width:26%"></colgroup>' +
+        '<thead><tr><th colspan="4" class="sheet-title">WB FBS · Заказы без КИЗ<small>' + esc(label) + ' · заказов: ' + rows.length +
+        '</small></th></tr><tr><th>Задание</th><th>Артикул / товар</th><th>Размер</th><th>Стикер</th></tr></thead><tbody>' + lines + '</tbody></table></section>';
+    }).join("");
+    document.body.classList.add("print-pending");
+    window.print();
+  });
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("print-pending");
+    $("pendingpaper").replaceChildren();
+  });
+
+  $("pendinglabels").addEventListener("click", () => $("pendingfiles").click());
+  $("pendingfiles").addEventListener("change", async (event) => {
+    const files = Array.from(event.target.files);
+    event.target.value = "";
+    if (!files.length || labelsBusy) return;
+    const status = $("pendingstatus");
+    labelsBusy = true;
+    try {
+      const groups = pendingGroups(), codes = groups.flatMap(group => group.rows.map(r => r.sticker));
+      if (!codes.length) throw Error("Все заказы собраны.");
+      const wanted = new Set(codes);
+      if (wanted.size !== codes.length) throw Error("В выбранных заданиях совпадают полные номера стикеров. Проверьте задания и выбранный магазин.");
+      $("pendinglabels").disabled = true;
+      status.textContent = "Ищу стикеры несобранных заказов…";
+      if (!window.PDFLib) {
+        try { await loadScript("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"); }
+        catch { throw Error("Не удалось загрузить модуль PDF. Проверьте подключение к интернету."); }
+      }
+      const result = await PDFLib.PDFDocument.create(), byCode = new Map();
+      for (const file of files) {
+        const bytes = new Uint8Array(await file.arrayBuffer()), task = await openWbPdf(bytes.slice());
+        const matches = [];
+        try {
+          const pdf = await task.promise;
+          for (let i = 0; i < pdf.numPages; i++) {
+            const page = await pdf.getPage(i+1);
+            const content = await page.getTextContent();
+            const text = content.items.map(item => item.str || "").join(" ");
+            const ids = [...new Set(Array.from(text.matchAll(/(?<!\d)(\d{7})\s*(\d{4})(?!\d)/g), m => m[1]+m[2]))];
+            if (ids.some(id => wanted.has(id))) {
+              if (ids.length !== 1 || /лист подбора|№\s*задания/i.test(text)) throw Error("Выберите PDF с отдельным стикером на каждой странице. Файл «" + file.name + "», стр. " + (i+1) + ".");
+              const code = ids[0];
+              if (byCode.has(code)) throw Error("В выбранных PDF повторяется стикер " + code + ". Выберите файлы без повторов.");
+              byCode.set(code,null); matches.push({code,i});
+            }
+            page.cleanup();
+          }
+        } finally { await task.destroy(); }
+        if (matches.length) {
+          const source = await PDFLib.PDFDocument.load(bytes);
+          const copies = await result.copyPages(source,matches.map(m => m.i));
+          matches.forEach((m,i) => byCode.set(m.code,copies[i]));
+        }
+      }
+      const missing = codes.filter(code => !byCode.has(code));
+      if (missing.length) throw Error("В PDF не найдены стикеры (" + missing.length + "): " + missing.slice(0,6).join(", ") +
+        (missing.length > 6 ? "…" : "") + ". Выберите все исходные PDF WB для этих заказов.");
+      for (const code of codes) result.addPage(byCode.get(code));
+      const bytes = await result.save();
+      if (mode !== "fbs" || JSON.stringify(pendingGroups()) !== JSON.stringify(groups)) throw Error("Список заказов изменился. Выберите PDF ещё раз для актуальной сборки.");
+      await downloads.save({filename:"WB FBS — стикеры без КИЗ (" + codes.length + ").pdf", data:new Blob([bytes],{type:"application/pdf"})});
+      status.textContent = "Сохранены стикеры: " + codes.length + ". Порядок совпадает со списком А5.";
+    } catch (err) { status.textContent = err.message || "Не удалось прочитать PDF со стикерами."; }
+    finally { labelsBusy = false; render(); }
   });
 
   // ---------- export ----------
