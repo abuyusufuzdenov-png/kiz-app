@@ -71,6 +71,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   border-radius: 12px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 6px 18px -12px rgba(0,0,0,.35); }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 .scanrow { display: flex; gap: 10px; flex-wrap: wrap; }
+.cz-status { justify-self: start; display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px;
+  border-radius: 12px; font-size: 13px; font-weight: 650; color: var(--err); background: var(--err-soft); }
+.cz-status::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
+.cz-status[data-state="online"] { color: var(--ok); background: var(--ok-soft); }
+.cz-status:is([data-state="checking"], [data-state="unknown"], [data-state="update"]) { color: var(--warn); background: var(--warn-soft); }
 #scan { flex: 1 1 320px; min-width: 0; font-family: var(--font-mono); font-size: 20px; padding: 12px 14px; border-radius: 10px;
   border: 2px solid var(--accent); background: var(--bg); color: var(--ink); }
 #scan.idle { border-color: var(--err); }
@@ -517,6 +522,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
 
   <div class="bigstat mobonly" id="bigstat"></div>
   <section class="station" aria-live="polite">
+    <button type="button" class="cz-status" id="czstatus" data-state="offline" aria-controls="czsettings" title="Настройки подключения к Честному знаку">Честный знак · Нет подключения</button>
     <label class="scope fbsonly" id="scopelabel" hidden>Сборка
       <select id="scope"><option value="all">Все магазины</option><option value="0">Магазин 1</option><option value="1">Магазин 2</option></select>
     </label>
@@ -543,8 +549,21 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       <select id="fbomovebox"></select>
     </label>
     <div class="msg" id="msg" hidden></div>
+    <div id="czwait" class="msg warn" role="status" hidden><span id="czmessage"></span>
+      <button type="button" id="czretry" hidden>Повторить проверку</button>
+    </div>
     <details class="optsbox" id="optsbox">
     <summary>Настройки</summary>
+    <details id="czsettings" style="margin:8px 0">
+      <summary>Проверка КИЗ · Честный знак</summary>
+      <p id="czconnection" aria-live="polite">Для проверки КИЗ подключите рабочий компьютер.</p>
+      <p class="file">На компьютере с электронной подписью запустите Connect.cmd и оставьте открытыми его окно и вкладку сканера. На телефоне откройте свой обычный ярлык и нажмите «Подключить телефон». Оба устройства должны быть в одной локальной сети, с включённой синхронизацией одного аккаунта.</p>
+      <div class="opts">
+        <a href="data:application/zip;base64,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" download="KIZ-Connect-Windows.zip">Скачать Connect для компьютера</a>
+        <button type="button" id="czpair">Подключить телефон</button>
+        <button type="button" id="czhost" hidden>Разрешить подключение телефона</button>
+      </div>
+    </details>
     <div class="opts">
       <label><input type="checkbox" id="sound" checked> Звук</label>
       <button type="button" id="soundtest" class="x" style="font-size:13px;border:1px solid var(--line);border-radius:6px;padding:4px 8px">Проверить звук</button>
@@ -724,6 +743,244 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
 <div id="pendingpaper"></div>
 <script src="xlsx.full.min.js"></script>
 <script>
+// The local helper keeps the CRPT session. Other scanners receive only check results over a paired data channel.
+window.createKizVerifier = function ({readOffers, signal}) {
+  const label = document.getElementById("czconnection");
+  const badge = document.getElementById("czstatus");
+  const hostButton = document.getElementById("czhost");
+  const pairButton = document.getElementById("czpair");
+  const pending = detail => ({state:"pending", detail});
+  const validCis = value => typeof value === "string" && /^01\d{14}21[!-~]{1,20}$/.test(value);
+  const fragment = /^#cz=(\d{1,5})\.([a-f0-9]{64})$/.exec(location.hash);
+  let session = null;
+  if (fragment) {
+    session = {port:Number(fragment[1]), key:fragment[2]};
+    history.replaceState(history.state,"",location.pathname + location.search);
+    try { sessionStorage.setItem("cz-pc",JSON.stringify(session)); } catch {}
+  } else {
+    try { session = JSON.parse(sessionStorage.getItem("cz-pc")); } catch {}
+  }
+  if (session && (!Number.isInteger(session.port) || session.port < 1 || session.port > 65535 || !/^[a-f0-9]{64}$/.test(session.key))) session = null;
+
+  const setLabel = text => { label.textContent = text; };
+  const statusNames = {online:"Подключено",offline:"Нет подключения",checking:"Проверяем связь…",
+    unknown:"Связь не подтверждена",expired:"Сеанс истёк",update:"Обновите Connect"};
+  function showStatus(state, inn) {
+    if (!Object.hasOwn(statusNames,state)) state = "unknown";
+    if (badge.dataset.state === state) return;
+    badge.dataset.state = state;
+    badge.textContent = "Честный знак · " + statusNames[state];
+    if (session) {
+      const hints = {online:"Подключён рабочий компьютер · ИНН " + inn,
+        offline:"Откройте Connect на рабочем компьютере и перейдите во вкладку, которую он откроет.",
+        unknown:"Connect открыт. Ожидаем подтверждения от Честного знака.",
+        expired:"Снова запустите Connect и войдите с электронной подписью.",
+        update:"Для отображения статуса запустите обновлённый Connect."};
+      if (hints[state]) setLabel(hints[state]);
+    }
+  }
+  async function localRequest(path) {
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(),12000);
+    try {
+      const response = await fetch("http://127.0.0.1:" + session.port + path, {
+        method:"GET", cache:"no-store", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
+        headers:{Authorization:"Bearer " + session.key}, signal:abort.signal
+      });
+      if (!response.ok) throw Error("Снова откройте подключение на рабочем компьютере.");
+      return await response.json();
+    } finally { clearTimeout(timer); }
+  }
+  async function localCheck(cis) {
+    try {
+      const r = await localRequest("/check?cis=" + encodeURIComponent(cis));
+      if (r.cis !== cis) return pending("Ответ относится к другому КИЗ.");
+      if (r.detail) return pending(r.detail);
+      const states = {
+        RETIRED:"КИЗ выведен из оборота.", WRITTEN_OFF:"КИЗ списан.", EMITTED:"КИЗ ещё не введён в оборот.",
+        APPLIED:"КИЗ нанесён, но ещё не введён в оборот.", DISAGGREGATION:"Упаковка расформирована."
+      };
+      if (Object.hasOwn(states,r.status)) return {cis,state:"deny",detail:states[r.status]};
+      if (!/^\d{12}$/.test(r.ownInn) || !/^(?:\d{10}|\d{12})$/.test(r.ownerInn))
+        return pending("Честный знак не подтвердил владельца.");
+      if (r.ownerInn !== r.ownInn) {
+        const owner = typeof r.ownerName === "string" && r.ownerName.trim() || "ИНН " + r.ownerInn;
+        return {cis,state:"deny",detail:"КИЗ числится за другим владельцем — " + owner + "."};
+      }
+      if (r.status !== "INTRODUCED") return pending("Статус «В обороте» не подтверждён.");
+      return {cis,state:"allow"};
+    } catch { showStatus("offline"); return pending("Нет связи с программой подключения на рабочем компьютере."); }
+  }
+  let phone = null, phonePeer = null;
+  const requests = new Map(), hosts = new Set();
+  function endRequests() {
+    for (const finish of [...requests.values()]) finish(pending("Связь с рабочим компьютером прервана."));
+  }
+  function registerPhone(channel, peer) {
+    phone = channel;
+    phonePeer = peer;
+    channel.onmessage = e => {
+      try {
+        const {id,result} = JSON.parse(e.data);
+        if (requests.has(id)) requests.get(id)(result || pending("Пустой ответ."));
+      } catch {}
+    };
+    channel.onclose = () => {
+      if (phone !== channel) return;
+      phone = null; phonePeer = null; endRequests(); peer.close();
+      showStatus("offline");
+      setLabel("Связь прервана. Подключите телефон повторно.");
+    };
+    showStatus("checking");
+    refreshStatus();
+  }
+  function phoneRequest(message) {
+    const id = crypto.randomUUID();
+    return new Promise(resolve => {
+      const finish = result => { clearTimeout(timer); requests.delete(id); resolve(result); };
+      const timer = setTimeout(() => finish(pending("Рабочий компьютер не ответил.")),15000);
+      requests.set(id,finish);
+      try { phone.send(JSON.stringify({id,...message})); } catch { finish(pending("Телефон потерял связь с компьютером.")); }
+    });
+  }
+  async function check(cis) {
+    if (!validCis(cis)) return pending("Не удалось прочитать код идентификации.");
+    if (!session && phone?.readyState !== "open") return pending("Подключите рабочий компьютер в настройках сканера.");
+    const result = session ? await localCheck(cis) : await phoneRequest({cis});
+    refreshStatus();
+    return result;
+  }
+  let poll = null;
+  async function refreshStatus() {
+    if (!session && phone?.readyState !== "open") { showStatus("offline"); return; }
+    if (session && !navigator.onLine) { showStatus("unknown"); return; }
+    const source = session || phone;
+    if (poll === source) return;
+    poll = source;
+    try {
+      const device = session ? await localRequest("/ready") : await phoneRequest({type:"ready"});
+      if (source !== (session || phone)) return;
+      const state = device?.connection || (session && device?.inn ? "update" : "unknown");
+      showStatus(session && !navigator.onLine ? "unknown" : state,device?.inn);
+    } catch {
+      if (source === (session || phone)) showStatus("offline");
+    } finally { if (poll === source) poll = null; }
+  }
+  const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
+  async function description(peer) {
+    for (let i=0;i<70 && peer.iceGatheringState !== "complete";i++) await sleep(100);
+    if (!peer.localDescription?.sdp.includes("a=candidate:")) throw Error("Нет сетевого адреса. Подключите оба устройства к общей сети.");
+    return peer.localDescription.toJSON();
+  }
+  async function waitFile(name) {
+    const end = Date.now() + 100000;
+    while (Date.now() < end) {
+      const files = await readOffers();
+      if (files[name]) return JSON.parse(files[name]);
+      await sleep(2500);
+    }
+    throw Error("Время подключения истекло. Повторите подключение на обоих устройствах.");
+  }
+  async function waitChannel(channel,peer) {
+    for (let i=0;i<250 && channel.readyState !== "open";i++) {
+      if (["failed","closed"].includes(peer.connectionState)) break;
+      await sleep(100);
+    }
+    if (channel.readyState !== "open") throw Error("Телефон не видит компьютер. Проверьте общую сеть Wi-Fi и повторите.");
+  }
+  async function connectPhone() {
+    if (phone?.readyState === "open") { setLabel("Телефон подключён к рабочему компьютеру."); return; }
+    await readOffers(); // require a shared, private sync space before publishing signaling material
+    const peer = new RTCPeerConnection({iceServers:[]});
+    const channel = peer.createDataChannel("kiz-check");
+    const id = crypto.randomUUID(), offer = "cz-offer-" + id + ".json", answer = "cz-answer-" + id + ".json";
+    let sent = false;
+    try {
+      await peer.setLocalDescription(await peer.createOffer());
+      await signal(offer,{sdp:await description(peer),time:Date.now()}); sent = true;
+      setLabel("Код подключения: " + id.slice(0,6) + ". На компьютере нажмите «Разрешить подключение телефона» и введите этот код.");
+      const response = await waitFile(answer);
+      await peer.setRemoteDescription(response.sdp);
+      await waitChannel(channel,peer);
+      registerPhone(channel,peer);
+      setLabel("Телефон связан с компьютером. Статус Честного знака виден над полем сканирования.");
+    } catch (e) { peer.close(); throw e; }
+    finally {
+      if (sent) signal(offer,null).catch(() => {});
+    }
+  }
+  async function allowPhone() {
+    await localRequest("/ready");
+    const files = await readOffers(), now = Date.now();
+    const offers = Object.entries(files).filter(([name,value]) => {
+      if (!name.startsWith("cz-offer-") || files[name.replace("offer","answer")]) return false;
+      try { const age = now - JSON.parse(value).time; return age >= -10000 && age < 100000; } catch { return false; }
+    });
+    if (!offers.length) throw Error("Сначала нажмите «Подключить телефон» на телефоне, затем повторите здесь.");
+    const input = window.prompt("Введите номер подключения с экрана телефона.");
+    if (!input) return;
+    const matches = offers.filter(([name]) => name.slice(9,15) === input.trim().toLowerCase());
+    if (matches.length !== 1) throw Error("Такого запроса нет. Сверьте номер с экраном телефона.");
+    const [offer,value] = matches[0], answer = offer.replace("offer","answer");
+    const peer = new RTCPeerConnection({iceServers:[]});
+    hosts.add(peer);
+    const close = () => { hosts.delete(peer); peer.close(); };
+    peer.onconnectionstatechange = () => { if (peer.connectionState === "failed") close(); };
+    peer.ondatachannel = e => {
+      const channel = e.channel;
+      if (channel.label !== "kiz-check") { close(); return; }
+      channel.onopen = () => setLabel("Телефон подключён. Оставьте эту вкладку и программу подключения открытыми.");
+      channel.onclose = close;
+      let busy = false;
+      channel.onmessage = async e => {
+        if (typeof e.data !== "string" || e.data.length > 256 || channel.readyState !== "open") return;
+        let msg; try { msg = JSON.parse(e.data); } catch { return; }
+        if (!/^[a-f0-9-]{36}$/.test(msg?.id)) return;
+        if (msg.type === "ready") {
+          try {
+            const ready = await localRequest("/ready");
+            if (channel.readyState === "open") channel.send(JSON.stringify({id:msg.id,result:{connection:ready.connection || "update"}}));
+          } catch {
+            if (channel.readyState === "open") channel.send(JSON.stringify({id:msg.id,result:{connection:"offline"}}));
+          }
+          return;
+        }
+        if (!validCis(msg.cis)) return;
+        if (busy) { channel.send(JSON.stringify({id:msg.id,result:pending("Идёт другая проверка.")})); return; }
+        busy = true;
+        try {
+          const result = await localCheck(msg.cis);
+          if (channel.readyState === "open") channel.send(JSON.stringify({id:msg.id,result}));
+        } finally { busy = false; }
+      };
+    };
+    try {
+      await peer.setRemoteDescription(JSON.parse(value).sdp);
+      await peer.setLocalDescription(await peer.createAnswer());
+      await signal(answer,{sdp:await description(peer)});
+      setTimeout(() => { signal(answer,null).catch(() => {}); if (peer.connectionState !== "connected") close(); },110000);
+      setLabel("Соединяемся с телефоном…");
+    } catch (e) { close(); throw e; }
+  }
+  function bind(button,action) {
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await action(); } catch(e) { setLabel(e.message || "Не удалось подключиться."); }
+      finally { button.disabled = false; }
+    };
+  }
+  bind(pairButton,connectPhone); bind(hostButton,allowPhone);
+  hostButton.hidden = !session;
+  pairButton.hidden = !!session;
+  if (session) showStatus("checking");
+  refreshStatus();
+  setInterval(() => { if (!document.hidden) refreshStatus(); },5000);
+  document.addEventListener("visibilitychange",() => { if (!document.hidden) refreshStatus(); });
+  window.addEventListener("online",refreshStatus);
+  window.addEventListener("offline",refreshStatus);
+  return {check};
+};
+</script>
+<script>
 (function () {
   const STORE = "kiz-station-v1";
   const GS = "\x1d";
@@ -796,6 +1053,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   let mode = "fbs";
   try { const saved = localStorage.getItem("kiz-mode"); if (["fbo", "ozon"].includes(saved)) mode = saved; } catch (e) {}
   function setMode(m) {
+    clearCheck();
     if (m !== "fbo") moveTarget = null;
     if (typeof fboDelMode !== "undefined" && fboDelMode && m !== "fbo") { fboDelMode = false; $("fbodelmode").classList.remove("armed"); $("fbodelmode").textContent = "Удалить КИЗ сканом"; }
     scan.value = ""; resetBuf(); clearTimeout(autoTimer); $("lastscan").hidden = true;
@@ -1034,7 +1292,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     if (!g.barcode || (g.barcode !== bc && articleOfBarcode(g.barcode) !== g.article)) gtinMap[gtin] = Object.assign({}, g, { barcode: bc, t });
     saveGtin();
   }
-  function addFboKiz(v) {
+  function addFboKiz(v, verified = false) {
     v = normKiz(v);
     fboFix = null;
     if (/^01\d{14}21/.test(v) && v.length !== 31 && v.length !== 83) return fail("КИЗ считался не полностью (" + v.length + " симв. вместо 83). Отсканируйте его ещё раз.");
@@ -1046,6 +1304,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     if (!fbo.box) return fail("Сначала отсканируйте QR-код короба, потом баркод и КИЗ товаров.");
     const item = { kiz: v, box: fbo.box, gtin, t: Date.now() };
     if (!fbo.expect && !wbBarcode(gtin)) return fail("Сначала отсканируйте баркод товара (с этикетки WB), потом КИЗ.");
+    if (!verified) return checkForAssembly(key, () => JSON.stringify([mode,fbo.epoch,fbo.box,fbo.expect,moveTarget,fboDelMode]), () => addFboKiz(v,true));
     if (fbo.expect) {
       const want = fbo.expect;
       const g = gtinMap[gtin] || {};
@@ -1889,6 +2148,11 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   function process(input) {
     const v = clean(input);
     if (!v) return;
+    if (checking) {
+      $("czmessage").textContent = "Предыдущий КИЗ ещё проверяется. Повторите новый скан после сигнала.";
+      return;
+    }
+    clearCheck();
     const ls = $("lastscan");
     ls.innerHTML = 'Последний скан: <span class="mono">' + kizHtml(v) + "</span> (" + v.length + " симв.)";
     ls.hidden = false;
@@ -1939,7 +2203,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     scan.focus({ preventScroll: true });
   }
 
-  function assignKiz(v) {
+  function assignKiz(v, verified = false) {
     if (state.selected == null) return fail("Сначала отсканируйте стикер заказа, потом КИЗ.");
     // WB accepts codes without GS separators (camera scans include them), so they are dropped
     v = normKiz(v);
@@ -1951,6 +2215,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     const key = kizKey(v);
     const dup = kizOwner(key, row);
     if (dup) return fail("Этот КИЗ уже записан. " + dup + ". Отсканируйте другой код.");
+    if (!verified) return checkForAssembly(key, () => JSON.stringify([mode,state.id,state.resetId,state.fileId,state.rows[state.selected]?.r,state.rows[state.selected]?.sticker,state.rows[state.selected]?.kiz]), () => assignKiz(v,true));
     state.history.push({ seq: ++actionSeq, r: row.r, prev: row.kiz });
     state.kizT[row.r] = Date.now();
     const replaced = !!row.kiz;
@@ -3095,8 +3360,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     const t = st.querySelector(".title"), sub = st.querySelector(".sub");
     $("camstatus").textContent = t ? t.textContent : "";
     $("camsub").textContent = sub ? sub.textContent : "";
-    const m = $("msg"), cm = $("cammsg");
-    cm.hidden = m.hidden; cm.className = m.className.replace("msg", "cammsg"); cm.textContent = m.textContent;
+    const waiting = !$("czwait").hidden, m = waiting ? $("czwait") : $("msg"), cm = $("cammsg");
+    cm.hidden = m.hidden; cm.className = m.className.replace("msg", "cammsg"); cm.textContent = waiting ? $("czmessage").textContent : m.textContent;
   }
   function loadScript(src) {
     return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
@@ -3762,7 +4027,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       audit.codes = []; audit.last = ""; saveAudit(); lastVal = "";
       $("lastscan").hidden = true; renderStation(); focusScan();
     });
-    function processScan(v) {
+    function processScan(v, verified = false) {
       run(() => {
         if (!data) throw Error("Сначала загрузите шаблон Ozon.");
         if (pending) throw Error("Сначала подтвердите или отмените замену шаблона.");
@@ -3792,6 +4057,11 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
             return;
           }
           note("warn",title + ". Код уже сохранён: " + detail); beep("lookupFound"); flash("warn","✓",title,detail); return;
+        }
+        const expectsMark = isCountFormat(kind) ? data.withMarks && data.countDraft : data.barcode && data.waitQr;
+        if (identity && expectsMark && !verified) {
+          const target = () => JSON.stringify([mode,kind,data && template ? supplyId() : null,data?.box,data?.barcode,data?.article,data?.waitQr,data?.countDraft,data?.withMarks,!!pending,!!audit?.active]);
+          return checkForAssembly(identity,target,() => processScan(v,true));
         }
         if (isCountFormat(kind)) return scanCount(v,identity,space);
         if (!data.barcode) return chooseProduct(v);
@@ -4347,6 +4617,63 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     return { render: renderStation, scan: processScan, undo: undoScan, counting: () => isCountFormat(kind) || !!audit?.active, outgoing, mergeCloud };
   }
 
+  let checkVersion = 0, checking = false, retryCheck = null;
+  function clearCheck() {
+    checkVersion++;
+    checking = false;
+    retryCheck = null;
+    $("czwait").hidden = true;
+  }
+  async function checkForAssembly(cis, context, accept) {
+    if (checking) return;
+    if (!/^01\d{14}21[!-~]{1,20}$/.test(cis)) return fail("Не удалось прочитать КИЗ. Отсканируйте Data Matrix целиком.");
+    const version = ++checkVersion, target = context();
+    checking = true;
+    hideMsg();
+    $("czwait").hidden = false; $("czretry").hidden = true;
+    $("czmessage").textContent = "Проверяем КИЗ в Честном знаке…";
+    let result;
+    try { result = await verifier.check(cis); }
+    catch { result = {state:"pending",detail:"Нет связи с рабочим компьютером."}; }
+    if (version !== checkVersion) return;
+    checking = false;
+    if (context() !== target) {
+      clearCheck();
+      note("warn","Сборка изменилась. Снова отсканируйте КИЗ для текущего задания."); camUpdate();
+      return;
+    }
+    if (result.cis === cis && result.state === "allow") {
+      clearCheck(); accept(); camUpdate(); return;
+    }
+    if (result.cis === cis && result.state === "deny") {
+      clearCheck(); fail(result.detail + " Отсканируйте другую вещь."); camUpdate(); return;
+    }
+    $("czmessage").textContent = "Ожидает проверки. " + (result.detail || "Нет подтверждения от Честного знака.");
+    $("czretry").hidden = false; camUpdate();
+    retryCheck = () => {
+      if (context() === target) return checkForAssembly(cis,context,accept);
+      clearCheck(); note("warn","Выберите нужное задание и отсканируйте КИЗ снова.");
+    };
+  }
+  $("czretry").addEventListener("click",() => retryCheck?.());
+  $("czstatus").addEventListener("click", () => {
+    $("optsbox").open = true;
+    $("czsettings").open = true;
+    $("czsettings").querySelector("summary").focus();
+  });
+  const verifier = window.createKizVerifier?.({
+    readOffers: async () => {
+      if (!syncCfg.token) throw Error("Сначала подключите синхронизацию сканера на обоих устройствах.");
+      const id = await findOrCreateGist();
+      const gist = await gh("/gists/" + id + "?chz=" + Date.now(), {cache:"no-store"});
+      if (gist.public !== false) throw Error("Для подключения нужен секретный gist синхронизации.");
+      return Object.fromEntries(Object.entries(gist.files || {}).filter(([name]) => /^cz-(offer|answer)-[a-f0-9-]+\.json$/.test(name)).map(([name,v]) => [name,v.content]));
+    },
+    signal: async (name,value) => {
+      const id = await findOrCreateGist();
+      await gh("/gists/" + id, {method:"PATCH",body:JSON.stringify({files:{[name]:value ? {content:JSON.stringify(value)} : null}})});
+    }
+  }) || {check: async () => ({state:"pending",detail:"Обновите страницу для подключения проверки."})};
   // ---------- boot ----------
   const ozon = createOzonStation();
   loadReq();
