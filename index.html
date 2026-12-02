@@ -710,7 +710,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   <details class="syncbox" id="syncbox">
     <summary>Синхронизация телефона и компьютера <span id="syncstate" class="chip wait">выключена</span></summary>
     <div class="syncbody">
-      <p class="file">Данные хранятся в вашем секретном гисте на GitHub. На каждом устройстве один раз вставьте один и тот же токен GitHub — дальше всё, что вы сканируете, само появляется на другом устройстве (обновление каждые несколько секунд).</p>
+      <p class="file">Данные хранятся в вашем секретном гисте на GitHub. На каждом устройстве один раз вставьте один и тот же токен GitHub. Сканы сохраняются на устройстве сразу, а изменения отправляются вместе не чаще раза в минуту. На другом устройстве они обычно появляются в течение 75 секунд при открытом приложении и доступном интернете.</p>
       <div class="row">
         <input id="synctoken" type="password" autocomplete="off" placeholder="Токен GitHub (ghp_… или github_pat_…)">
         <button type="button" id="syncon" class="primary">Подключить</button>
@@ -3082,38 +3082,96 @@ window.createKizVerifier = function ({readOffers, signal}) {
   try { syncCfg = Object.assign(syncCfg, JSON.parse(localStorage.getItem(SYNC_STORE) || "{}")); } catch (e) {}
   const SYNC_OK = !window.claude;
   let syncTimer = null, syncBusy = false, syncAgain = false, applyingRemote = false, lastSyncAt = 0, lastRemote = "";
-  function saveSyncCfg() { try { localStorage.setItem(SYNC_STORE, JSON.stringify(syncCfg)); } catch (e) {} }
+  const POLL_GAP = 15000, PATCH_GAP = 60000, RESOLVE_GAP = 15 * 60000;
+  let syncTimerAt = 0, lastRead = 0, lastPatch = 0, lastMutation = 0;
+  let ghQueue = Promise.resolve(), cacheToken = "";
+  const ghCache = new Map();
+  function saveSyncCfg() { syncBlockedUntil(); try { localStorage.setItem(SYNC_STORE, JSON.stringify(syncCfg)); } catch (e) {} }
   function syncStatus(kind, text) {
     const c = $("syncstate"); if (!c) return;
     c.className = "chip " + (kind === "ok" ? "ok2" : kind === "err" ? "err2" : "wait");
     c.textContent = text;
   }
-  function scheduleSync() {
-    if (!SYNC_OK || !syncCfg.token || applyingRemote) return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(syncNow, 1500);
+  function syncBlockedUntil() {
+    // A reload or a second tab must not cancel GitHub's requested pause.
+    try {
+      const saved = JSON.parse(localStorage.getItem(SYNC_STORE) || "{}");
+      if (saved.token === syncCfg.token) syncCfg.blockedUntil = Math.max(syncCfg.blockedUntil || 0, saved.blockedUntil || 0);
+    } catch {}
+    return Number(syncCfg.blockedUntil) || 0;
   }
-  async function gh(path, opts) {
+  function queueSync(delay = 0) {
+    if (!SYNC_OK || !syncCfg.token) return;
+    const due = Math.max(Date.now() + delay, lastRead + POLL_GAP, syncBlockedUntil());
+    if (syncTimer !== null && syncTimerAt <= due && syncTimerAt >= syncBlockedUntil()) return;
+    clearTimeout(syncTimer);
+    syncTimerAt = due;
+    syncTimer = setTimeout(() => { syncTimer = null; syncTimerAt = 0; syncNow(); }, Math.max(0, due - Date.now()));
+  }
+  function scheduleSync() {
+    if (!applyingRemote) queueSync(1500);
+  }
+  function rateLimitError(waitMs) {
+    const e = new Error("GitHub временно ограничил частоту обновлений. Синхронизация продолжится сама примерно через " + Math.ceil(waitMs / 60000) + " мин. Сканировать можно дальше — всё сохраняется на устройстве.");
+    e.waitMs = waitMs;
+    return e;
+  }
+  function gh(path, opts) {
+    // The sync loop and phone pairing share one request queue and one cooldown.
+    const token = syncCfg.token;
+    const task = ghQueue.then(() => ghRequest(path, opts, token));
+    ghQueue = task.catch(() => {});
+    return task;
+  }
+  async function ghRequest(path, opts, token) {
+    if (!token || token !== syncCfg.token) throw new Error("Настройки синхронизации изменились. Повторите подключение.");
+    let pause = syncBlockedUntil() - Date.now();
+    if (pause > 0) throw rateLimitError(pause);
+    const method = (opts?.method || "GET").toUpperCase(), mutates = method !== "GET";
+    if (mutates && Date.now() - lastMutation < 1000) await new Promise(resolve => setTimeout(resolve, 1000 - (Date.now() - lastMutation)));
+    pause = syncBlockedUntil() - Date.now();
+    if (pause > 0) throw rateLimitError(pause);
+    if (token !== syncCfg.token) throw new Error("Настройки синхронизации изменились. Повторите подключение.");
+    if (cacheToken !== token) { ghCache.clear(); cacheToken = token; }
+    const cached = !mutates && ghCache.get(path);
+    const headers = Object.assign({ Authorization: "Bearer " + token, Accept: "application/vnd.github+json" }, opts?.headers || {});
+    if (cached?.etag) headers["If-None-Match"] = cached.etag;
+    if (mutates) lastMutation = Date.now();
     const res = await fetch("https://api.github.com" + path, Object.assign({}, opts, {
-      headers: Object.assign({ Authorization: "Bearer " + syncCfg.token, Accept: "application/vnd.github+json" }, (opts && opts.headers) || {})
+      headers
     }));
+    if (token !== syncCfg.token) throw new Error("Настройки синхронизации изменились. Повторите подключение.");
+    if (res.status === 304 && cached) return cached.data;
     if (res.status === 401) throw new Error("GitHub не принял токен. Проверьте, что он скопирован целиком и у него есть доступ к гистам (Gists).");
     if (res.status === 403 || res.status === 429) {
       // GitHub limits how often a gist may be changed; this is temporary, not a token problem
       let body = "";
       try { body = (await res.clone().json()).message || ""; } catch (e) {}
-      const ra = +res.headers.get("retry-after") || 0;
+      const retry = res.headers.get("retry-after");
+      const retryMs = retry ? (Number.isFinite(Number(retry)) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()) : 0;
       const reset = +res.headers.get("x-ratelimit-reset") || 0;
-      if (/rate limit|abuse/i.test(body) || ra || res.headers.get("x-ratelimit-remaining") === "0") {
-        const waitMs = Math.max(60000, ra * 1000, reset ? reset * 1000 - Date.now() : 0);
-        const e = new Error("GitHub временно ограничил частоту обновлений. Синхронизация продолжится сама примерно через " + Math.ceil(waitMs / 60000) + " мин. Сканировать можно дальше — всё сохраняется на устройстве.");
-        e.waitMs = waitMs;
-        throw e;
+      const exhausted = res.headers.get("x-ratelimit-remaining") === "0";
+      if (res.status === 429 || /rate limit|abuse/i.test(body) || retry || exhausted) {
+        const backoff = Math.min(15 * 60000, Math.max(60000, (syncCfg.rateBackoff || 0) * 2));
+        // The hourly reset applies only when the primary limit is exhausted.
+        const waitMs = Math.max(1000, Number.isFinite(retryMs) && retryMs > 0 ? retryMs : backoff,
+          exhausted && reset ? reset * 1000 - Date.now() + 1000 : 0);
+        syncCfg.blockedUntil = Date.now() + waitMs;
+        syncCfg.rateBackoff = backoff;
+        saveSyncCfg(); queueSync(waitMs);
+        throw rateLimitError(waitMs);
       }
     }
     if (res.status === 403 || res.status === 404) throw new Error("Нет доступа к гистам: у токена должно быть право «Gists: Read and write» (или галочка gist).");
     if (!res.ok) throw new Error("GitHub ответил " + res.status + ".");
-    return res.json();
+    const data = await res.json();
+    if (mutates) {
+      ghCache.clear();
+      syncCfg.rateBackoff = 0; saveSyncCfg();
+    } else {
+      ghCache.set(path, { etag: res.headers.get("etag"), data });
+    }
+    return data;
   }
   function shopDoc(shop) {
     if (shop.demo) return null;
@@ -3225,7 +3283,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   async function resolveGists() {
     const found = [];
     for (let page = 1; page <= 5; page++) {
-      const list = await gh("/gists?per_page=100&page=" + page + "&t=" + Date.now(), { cache: "no-store" });
+      const list = await gh("/gists?per_page=100&page=" + page, { cache: "no-store" });
       list.forEach((x) => { if (x.description === GIST_DESC && x.files && x.files[GIST_FILE]) found.push(x); });
       if (list.length < 100) break;
     }
@@ -3258,7 +3316,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     return files;
   }
   async function findOrCreateGist() {
-    if (syncCfg.gist && Date.now() - lastResolve < 60000) return syncCfg.gist;
+    if (syncCfg.gist && Date.now() - lastResolve < RESOLVE_GAP) return syncCfg.gist;
     const id = await resolveGists();
     if (id) return id;
     const created = await gh("/gists", { method: "POST", body: JSON.stringify({ description: GIST_DESC, public: false, files: gistFiles(localDoc()) }) });
@@ -3266,7 +3324,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     return created.id;
   }
   async function readGist(id) {
-    const g = await gh("/gists/" + id + "?t=" + Date.now(), { cache: "no-store" });
+    const g = await gh("/gists/" + id, { cache: "no-store" });
     const f = g.files && g.files[GIST_FILE];
     if (!f) return null;
     async function readFile(file) {
@@ -3287,13 +3345,18 @@ window.createKizVerifier = function ({readOffers, signal}) {
     if (docs.length) ozon.mergeCloud(docs);
     return doc;
   }
-  let lastPatch = 0, blockedUntil = 0;
-  const PATCH_GAP = 20000; // at most one upload every 20 s: GitHub limits how often content may be changed
-  async function syncNow(force) {
+  async function syncNow() {
     if (!SYNC_OK || !syncCfg.token) return;
-    if (Date.now() < blockedUntil && force !== true) return;
+    const pause = syncBlockedUntil() - Date.now();
+    if (pause > 0) {
+      syncStatus("wait", "пауза"); $("syncinfo").textContent = rateLimitError(pause).message;
+      queueSync(pause); return;
+    }
     if (syncBusy) { syncAgain = true; return; }
+    const readWait = POLL_GAP - (Date.now() - lastRead);
+    if (readWait > 0) { queueSync(readWait); return; }
     syncBusy = true;
+    lastRead = Date.now();
     try {
       syncStatus("wait", "синхронизация…");
       const id = await findOrCreateGist();
@@ -3302,16 +3365,17 @@ window.createKizVerifier = function ({readOffers, signal}) {
       if (R && remoteText !== lastRemote) { mergeRemote(R); render(); }
       lastRemote = remoteText;
       const doc = localDoc(), mine = JSON.stringify(doc);
-      if (mine !== remoteText) {
+      const files = gistFiles(doc, R);
+      if (Object.keys(files).length) {
         const wait = PATCH_GAP - (Date.now() - lastPatch);
         if (wait > 0) {
           // too soon after the previous upload: send the changes a little later
-          clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, wait + 200);
+          queueSync(wait + 200);
           syncStatus("wait", "отправка через " + Math.ceil(wait / 1000) + " с");
           return;
         }
         lastPatch = Date.now();
-        await gh("/gists/" + id, { method: "PATCH", body: JSON.stringify({ files: gistFiles(doc,R) }) });
+        await gh("/gists/" + id, { method: "PATCH", body: JSON.stringify({ files }) });
         lastRemote = mine;
       }
       lastSyncAt = Date.now();
@@ -3320,8 +3384,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
       $("syncinfo").textContent = "";
     } catch (err) {
       if (err.waitMs) {
-        blockedUntil = Date.now() + err.waitMs;
-        clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(true), err.waitMs + 1000);
+        queueSync(err.waitMs);
         syncStatus("wait", "пауза");
       } else syncStatus("err", navigator.onLine === false ? "нет интернета" : "ошибка");
       $("syncinfo").textContent = err.message || String(err);
@@ -3333,7 +3396,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   function initSync() {
     if (!SYNC_OK) { $("syncbox").hidden = true; return; }
     if (syncCfg.token) { $("synctoken").value = "••••••••"; syncStatus("wait", "подключена"); syncNow(); }
-    setInterval(() => { if (syncCfg.token && !document.hidden) syncNow(); }, 15000);
+    setInterval(() => { if (syncCfg.token && !document.hidden) syncNow(); }, POLL_GAP);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && syncCfg.token) syncNow(); });
     $("syncon").addEventListener("click", () => {
       const t = $("synctoken").value.trim();
@@ -3343,7 +3406,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
       note("ok", "Синхронизация подключена. Сделайте то же на другом устройстве с этим же токеном.");
       syncNow();
     });
-    $("syncnow").addEventListener("click", () => { if (!syncCfg.token) return fail("Сначала подключите синхронизацию токеном."); lastPatch = 0; syncNow(true); });
+    $("syncnow").addEventListener("click", () => { if (!syncCfg.token) return fail("Сначала подключите синхронизацию токеном."); syncNow(); });
     $("syncoff").addEventListener("click", () => {
       syncCfg = { token: "", gist: "" }; saveSyncCfg();
       $("synctoken").value = ""; syncStatus("wait", "выключена"); $("syncinfo").textContent = "";
@@ -4665,7 +4728,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     readOffers: async () => {
       if (!syncCfg.token) throw Error("Сначала подключите синхронизацию сканера на обоих устройствах.");
       const id = await findOrCreateGist();
-      const gist = await gh("/gists/" + id + "?chz=" + Date.now(), {cache:"no-store"});
+      const gist = await gh("/gists/" + id, {cache:"no-store"});
       if (gist.public !== false) throw Error("Для подключения нужен секретный gist синхронизации.");
       return Object.fromEntries(Object.entries(gist.files || {}).filter(([name]) => /^cz-(offer|answer)-[a-f0-9-]+\.json$/.test(name)).map(([name,v]) => [name,v.content]));
     },
