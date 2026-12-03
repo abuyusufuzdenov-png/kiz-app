@@ -1,4 +1,4 @@
-const CACHE = "kiz-scanner-v64";
+const CACHE = "kiz-scanner-v65";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "xlsx.full.min.js"];
 self.addEventListener("install", (e) => {
