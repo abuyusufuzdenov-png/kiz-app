@@ -4141,13 +4141,13 @@ window.createKizVerifier = function ({readOffers, signal}) {
     const msg=$("regmessage");
     if (!syncCfg.token) { msg.textContent="Сначала включите синхронизацию сканера."; return; }
     try {
-      const id=await findOrCreateGist(), gist=await gh("/gists/"+id,{cache:"no-store"});
-      if (gist.public!==false || !/^[a-f0-9]{20,64}$/i.test(id) || !/^[a-z0-9-]+$/i.test(gist.owner?.login || "")) throw Error();
-      const url="https://gist.githubusercontent.com/"+gist.owner.login+"/"+id+"/raw/kiz-wb-register.json";
+      $("regconnect").disabled=true;
+      const url=await registerSource();
       await navigator.clipboard.writeText(url);
       msg.textContent="Адрес скопирован. В своей закрытой таблице выберите «КИЗ Сканер → Подключить реестр» и вставьте адрес. Храните его у себя.";
       scheduleSync();
-    } catch { msg.textContent="Не удалось скопировать адрес. Проверьте синхронизацию и разрешение браузера на копирование."; }
+    } catch (err) { msg.textContent=err.message || "Проверьте синхронизацию и разрешение браузера на копирование."; }
+    finally { $("regconnect").disabled=false; }
   };
   $("boxarchive").addEventListener("toggle",renderBoxArchive);
   $("boxarchiveitems").addEventListener("click",e => {
@@ -6061,17 +6061,55 @@ window.createKizVerifier = function ({readOffers, signal}) {
       shops.forEach((shop) => save(shop)); saveFbo(); saveGtin();
     } finally { applyingRemote = false; }
   }
+  // The spreadsheet can read only this separate summary. Its URL cannot identify the assembly gist.
+  const registerDescription="kiz-wb-box-register-v1", registerFile="kiz-wb-register.json";
+  let registerTargets=[], mirrorAt=0, lastMirror="";
+  function isRegisterGist(g) {
+    return g?.public===false && g.description===registerDescription && /^[a-f0-9]{20,64}$/i.test(g.id) &&
+      /^[a-z0-9-]+$/i.test(g.owner?.login || "") && Object.keys(g.files || {}).length===1 && !!g.files[registerFile];
+  }
+  function mirrorContent(register) { return JSON.stringify({v:1,rows:register.rows}); }
+  async function registerSource() {
+    await resolveGists();
+    const id=await findOrCreateGist(), state=await readGist(id);
+    if (!state?.boxRegister) { scheduleSync(); throw Error("Дождитесь отметки «синхронизировано» и нажмите ещё раз."); }
+    if (!registerTargets.length) {
+      const content=mirrorContent(state.boxRegister);
+      const created=await gh("/gists",{method:"POST",body:JSON.stringify({description:registerDescription,public:false,files:{[registerFile]:{content}}})});
+      if (!isRegisterGist(created)) throw Error("Не удалось создать отдельную сводку.");
+      registerTargets=[created]; lastMirror=content; mirrorAt=Date.now();
+    }
+    const chosen=registerTargets[0];
+    return "https://gist.githubusercontent.com/"+chosen.owner.login+"/"+chosen.id+"/raw/"+registerFile;
+  }
+  async function updateRegisterMirror(register) {
+    if (!registerTargets.length || !register || Date.now()-mirrorAt<PATCH_GAP) return;
+    const content=mirrorContent(register);
+    if (content===lastMirror) return;
+    mirrorAt=Date.now();
+    for (const target of registerTargets) {
+      const current=await gh("/gists/"+target.id,{cache:"no-store"});
+      if (!isRegisterGist(current)) throw Error("Проверьте подключение копии реестра.");
+      if (current.files[registerFile].content!==content)
+        await gh("/gists/"+target.id,{method:"PATCH",body:JSON.stringify({files:{[registerFile]:{content}}})});
+    }
+    lastMirror=content;
+  }
   let lastResolve = 0;
   // Two devices connecting at about the same time may each create a gist. Every device always uses the OLDEST one
   // and pulls in the contents of any extra ones, so they all end up in the same place.
   async function resolveGists() {
-    const found = [];
+    const found = [], mirrors=[];
     for (let page = 1; page <= 5; page++) {
       const list = await gh("/gists?per_page=100&page=" + page, { cache: "no-store" });
+      mirrors.push(...list.filter(isRegisterGist));
       list.forEach((x) => { if (x.description === GIST_DESC && x.files && x.files[GIST_FILE]) found.push(x); });
       if (list.length < 100) break;
     }
     found.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
+    mirrors.sort((a,b)=>a.id.localeCompare(b.id));
+    lastMirror=""; // Reconcile the mirror again after each account-wide discovery.
+    registerTargets=mirrors;
     lastResolve = Date.now();
     if (!found.length) return "";
     for (const extra of found.slice(1)) { const R = await readGist(extra.id); if (R) await mergeRemote(R); }
@@ -6176,6 +6214,8 @@ window.createKizVerifier = function ({readOffers, signal}) {
         await gh("/gists/" + id, { method: "PATCH", body: JSON.stringify({ files }) });
         lastRemote = mine;
       }
+      try { await updateRegisterMirror(doc.boxRegister); }
+      catch { const msg=$("regmessage"); if (msg) msg.textContent="Копия для таблицы ожидает связи. Сканер повторит отправку."; }
       lastSyncAt = Date.now();
       const t = new Date(lastSyncAt);
       syncStatus("ok", "синхронизировано " + String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0") + ":" + String(t.getSeconds()).padStart(2, "0"));
