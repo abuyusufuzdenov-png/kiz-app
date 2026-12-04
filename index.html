@@ -635,7 +635,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       <button type="button" id="fbonewno">Отмена</button>
     </div>
     <details id="boxarchive"><summary>Реестр коробов</summary>
-      <div class="gbtns"><button type="button" id="regconnect">Подключить Google Таблицу</button></div>
+      <div class="gbtns"><button type="button" id="regconnect">Ссылка для Google Таблиц</button></div>
+      <input id="regsource" type="text" readonly hidden aria-label="Формула для Google Таблиц">
       <div id="regmessage" class="file" role="status"></div><div id="boxarchiveitems"></div>
     </details>
     <div class="msg err" id="fbostorage" role="alert" hidden>Не удалось сохранить текущую сборку на устройстве. Оставьте сканер открытым до синхронизации.</div>
@@ -4141,10 +4142,12 @@ window.createKizVerifier = function ({readOffers, signal}) {
     const msg=$("regmessage");
     if (!syncCfg.token) { msg.textContent="Сначала включите синхронизацию сканера."; return; }
     try {
-      $("regconnect").disabled=true;
+      $("regconnect").disabled=true; msg.textContent="Готовим ссылку на сводку…";
       const url=await registerSource();
-      await navigator.clipboard.writeText(url);
-      msg.textContent="Адрес скопирован. В своей закрытой таблице выберите «КИЗ Сканер → Подключить реестр» и вставьте адрес. Храните его у себя.";
+      const formula='=IMPORTDATA("'+url+'")';
+      const input=$("regsource"); input.value=formula; input.hidden=false;
+      try { await navigator.clipboard.writeText(formula); msg.textContent="Формула скопирована. Вставьте её в A2 пустого листа со столбцами реестра."; }
+      catch { msg.textContent="Скопируйте формулу из поля выше и вставьте в A2 пустого листа со столбцами реестра."; }
       scheduleSync();
     } catch (err) { msg.textContent=err.message || "Проверьте синхронизацию и разрешение браузера на копирование."; }
     finally { $("regconnect").disabled=false; }
@@ -6062,25 +6065,42 @@ window.createKizVerifier = function ({readOffers, signal}) {
     } finally { applyingRemote = false; }
   }
   // The spreadsheet can read only this separate summary. Its URL cannot identify the assembly gist.
-  const registerDescription="kiz-wb-box-register-v1", registerFile="kiz-wb-register.json";
+  const registerDescription="kiz-wb-box-register-v1", registerFile="kiz-wb-register.json", csvFile="wb-box-register.csv";
   let registerTargets=[], mirrorAt=0, lastMirror="";
   function isRegisterGist(g) {
     return g?.public===false && g.description===registerDescription && /^[a-f0-9]{20,64}$/i.test(g.id) &&
-      /^[a-z0-9-]+$/i.test(g.owner?.login || "") && Object.keys(g.files || {}).length===1 && !!g.files[registerFile];
+      /^[a-z0-9-]+$/i.test(g.owner?.login || "") && Object.keys(g.files || {}).every(k=>k===registerFile || k===csvFile) && !!g.files?.[registerFile];
   }
   function mirrorContent(register) { return JSON.stringify({v:1,rows:register.rows}); }
+  function registerCSV(register) {
+    const field=v=>{
+      let text=String(v??"").replace(/[\r\n\t]+/g," ");
+      if (/^[=+@-]/.test(text.trimStart())) text="'"+text;
+      return '"'+text.replace(/"/g,'""')+'"';
+    };
+    return register.rows.map(r=>[r.date ? new Date(r.date).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"}) : "",
+      "Короб "+r.name,r.count,r.wb ? "№ "+r.wb : "",r.state,r.url].map(field).join(",")).join("\n") || ",,,,,";
+  }
+  function mirrorFiles(register) {
+    return {[registerFile]:{content:mirrorContent(register)},[csvFile]:{content:registerCSV(register)}};
+  }
   async function registerSource() {
     await resolveGists();
     const id=await findOrCreateGist(), state=await readGist(id);
     if (!state?.boxRegister) { scheduleSync(); throw Error("Дождитесь отметки «синхронизировано» и нажмите ещё раз."); }
     if (!registerTargets.length) {
       const content=mirrorContent(state.boxRegister);
-      const created=await gh("/gists",{method:"POST",body:JSON.stringify({description:registerDescription,public:false,files:{[registerFile]:{content}}})});
+      const created=await gh("/gists",{method:"POST",body:JSON.stringify({description:registerDescription,public:false,files:mirrorFiles(state.boxRegister)})});
       if (!isRegisterGist(created)) throw Error("Не удалось создать отдельную сводку.");
       registerTargets=[created]; lastMirror=content; mirrorAt=Date.now();
     }
     const chosen=registerTargets[0];
-    return "https://gist.githubusercontent.com/"+chosen.owner.login+"/"+chosen.id+"/raw/"+registerFile;
+    if (!chosen.files[csvFile]) {
+      const current=await gh("/gists/"+chosen.id,{cache:"no-store"});
+      if (!isRegisterGist(current)) throw Error("Проверьте источник сводки.");
+      await gh("/gists/"+chosen.id,{method:"PATCH",body:JSON.stringify({files:mirrorFiles(state.boxRegister)})});
+    }
+    return "https://gist.githubusercontent.com/"+chosen.owner.login+"/"+chosen.id+"/raw/"+csvFile;
   }
   async function updateRegisterMirror(register) {
     if (!registerTargets.length || !register || Date.now()-mirrorAt<PATCH_GAP) return;
@@ -6090,8 +6110,8 @@ window.createKizVerifier = function ({readOffers, signal}) {
     for (const target of registerTargets) {
       const current=await gh("/gists/"+target.id,{cache:"no-store"});
       if (!isRegisterGist(current)) throw Error("Проверьте подключение копии реестра.");
-      if (current.files[registerFile].content!==content)
-        await gh("/gists/"+target.id,{method:"PATCH",body:JSON.stringify({files:{[registerFile]:{content}}})});
+      if (current.files[registerFile].content!==content || !current.files[csvFile])
+        await gh("/gists/"+target.id,{method:"PATCH",body:JSON.stringify({files:mirrorFiles(register)})});
     }
     lastMirror=content;
   }
