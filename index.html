@@ -470,7 +470,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
 #boxcardrows small { display:block; color:var(--muted); }
 #boxcard label,#boxcard .gbtns { margin-top:12px; }
 #boxcardnum { width:14ch; }
-#boxarchiveitems { display:grid; gap:6px; }
+#boxarchiveitems { display:grid; gap:6px; margin:8px 0; }
+#boxarchive .gbtns { margin:8px 0; }
 .archivebox { text-align:left; }
 #boxpaper { display:none; }
 @page internalBox { size:58mm 40mm; margin:0; }
@@ -633,7 +634,11 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
       <button type="button" id="fbonewyes" class="danger">Да, начать новую</button>
       <button type="button" id="fbonewno">Отмена</button>
     </div>
-    <details id="boxarchive" hidden><summary>Архив коробов</summary><div id="boxarchiveitems"></div></details>
+    <details id="boxarchive"><summary>Реестр коробов</summary>
+      <div class="gbtns"><button type="button" id="regconnect">Подключить Google Таблицу</button></div>
+      <div id="regmessage" class="file" role="status"></div><div id="boxarchiveitems"></div>
+    </details>
+    <div class="msg err" id="fbostorage" role="alert" hidden>Не удалось сохранить текущую сборку на устройстве. Оставьте сканер открытым до синхронизации.</div>
     <div id="fbounknown"></div>
     <div class="tablebox">
       <table>
@@ -776,6 +781,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <button type="button" id="boxcardprint">Печать QR · 58 × 40 мм</button>
     <table aria-label="Состав короба"><thead><tr><th>Товар</th><th>Шт.</th></tr></thead><tbody id="boxcardrows"></tbody></table>
     <label class="boxnum">№ на WB <input id="boxcardnum" inputmode="numeric" maxlength="12" placeholder="Номер короба"></label>
+    <label class="boxnum">Состояние <select id="boxstage"><option>В сборке</option><option>На складе</option><option>Отгружен</option></select></label>
     <div id="boxcardhint" class="file" role="status"></div>
     <div class="gbtns"><button type="button" id="boxcardgoods">Товары для WB</button><button type="button" id="boxcardboxes">Короба для WB</button></div>
   </div>
@@ -3609,7 +3615,8 @@ window.createKizVerifier = function ({readOffers, signal}) {
   rememberBoxes();
   function saveFbo() {
     rememberBoxes();
-    try { localStorage.setItem(FBO_STORE, JSON.stringify(fbo)); } catch (e) {}
+    try { localStorage.setItem(FBO_STORE, JSON.stringify(fbo)); $("fbostorage").hidden=true; }
+    catch { $("fbostorage").hidden=false; }
     scheduleSync();
   }
   function eanValid(d) {
@@ -3932,8 +3939,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     state.items = [...byCode.values()].filter(it => (it.t || 1) > (state.del[kizKey(it.kiz)] || 0) && (it.t || 0) >= state.epoch)
       .sort((a,b) => (a.t || 0) - (b.t || 0) || kizKey(a.kiz).localeCompare(kizKey(b.kiz)));
   }
-  function saveArchivedSupply(incoming) {
-    const old = readStoredArchive(archivePrefix + incoming.epoch) || boxArchive[incoming.epoch];
+  function mergedArchive(old,incoming) {
     if (!old && !incoming.items.length && !Object.keys(incoming.del || {}).length) return;
     const state = {epoch:incoming.epoch,closedAt:Math.max(incoming.closedAt || 0,old?.closedAt || 0),
       items:old ? old.items.map(it => ({...it})) : [], del:{...old?.del}, numbers:{...old?.numbers}};
@@ -3943,14 +3949,82 @@ window.createKizVerifier = function ({readOffers, signal}) {
       if (!previous || entry.t > previous.t || (entry.t === previous.t && entry.n > previous.n))
         Object.defineProperty(state.numbers,box,{value:entry,writable:true,configurable:true,enumerable:true});
     }
-    const serialized = JSON.stringify(state);
-    if (!old || serialized !== JSON.stringify(old)) localStorage.setItem(archivePrefix + state.epoch,serialized);
-    boxArchive[state.epoch] = state;
+    return state;
+  }
+  let archiveDb=null;
+  const archiveBus=typeof BroadcastChannel==="function" ? new BroadcastChannel("kiz-wb-archive") : null;
+  function dbRequest(request) {
+    return new Promise((resolve,reject)=>{ request.onsuccess=()=>resolve(request.result); request.onerror=()=>reject(request.error); });
+  }
+  function storeArchive(incoming) {
+    const key=archivePrefix+incoming.epoch;
+    if (!archiveDb) {
+      const old=readStoredArchive(key) || boxArchive[incoming.epoch], state=mergedArchive(old,incoming);
+      if (state) {
+        if (JSON.stringify(old)!==JSON.stringify(state)) localStorage.setItem(key,JSON.stringify(state));
+        boxArchive[incoming.epoch]=state;
+      }
+      return;
+    }
+    return new Promise((resolve,reject)=>{
+      const tx=archiveDb.transaction("supplies","readwrite"), store=tx.objectStore("supplies");
+      const get=store.get(incoming.epoch);
+      let state,changed=false;
+      get.onsuccess=()=>{
+        try {
+          state=mergedArchive(get.result,incoming);
+          if (state && JSON.stringify(state)!==JSON.stringify(get.result)) { store.put(state); changed=true; }
+        } catch { tx.abort(); }
+      };
+      tx.oncomplete=()=>{
+        if (state) boxArchive[incoming.epoch]=state;
+        if (changed) archiveBus?.postMessage(incoming.epoch);
+        resolve();
+      };
+      tx.onabort=()=>reject(tx.error || Error("Не удалось записать архив коробов."));
+    });
+  }
+  async function migrateArchive(key) {
+    const original=localStorage.getItem(key);
+    if (!original) return;
+    const entry=readStoredArchive(key);
+    await storeArchive(entry);
+    if (archiveDb && localStorage.getItem(key)===original) localStorage.removeItem(key);
+  }
+  const archiveReady=(async ()=>{
+    try {
+      const opening=indexedDB.open("kiz-wb-box-archive",1);
+      opening.onupgradeneeded=()=>opening.result.createObjectStore("supplies",{keyPath:"epoch"});
+      const db=await dbRequest(opening);
+      const history=await dbRequest(db.transaction("supplies").objectStore("supplies").getAll());
+      archiveDb=db;
+      for (const entry of history) boxArchive[entry.epoch]=entry;
+      const keys=Object.keys(localStorage).filter(k=>k.startsWith(archivePrefix));
+      for (const key of keys) await migrateArchive(key);
+    } catch { /* Older/local-only browsers retain the existing archive. */ }
+  })();
+  async function saveArchivedSupply(incoming) { await archiveReady; await storeArchive(incoming); }
+  if (archiveBus) archiveBus.onmessage=async e=>{
+    await archiveReady;
+    if (!archiveDb || !Number.isSafeInteger(e.data)) return;
+    try { const entry=await dbRequest(archiveDb.transaction("supplies").objectStore("supplies").get(e.data));
+      if (entry) { boxArchive[e.data]=entry; render(); }
+    } catch {}
+  };
+  async function startFboSupply(next) {
+    while (fbo.epoch<next) {
+      const epoch=fbo.epoch, version=JSON.stringify([fbo.items,fbo.del,boxNumMap]);
+      await archiveCurrent(next);
+      if (epoch!==fbo.epoch || version!==JSON.stringify([fbo.items,fbo.del,boxNumMap])) continue;
+      fbo=emptyFbo(next); moveTarget=null; fboLastDel=null;
+      if (fboDelMode) setDelMode(false);
+      break;
+    }
   }
   function archiveCurrent(closedAt) {
     const numbers = Object.fromEntries([...new Set(fbo.items.map(it => it.box))].map(b =>
       [b,{n:boxWbNo(b),t:boxNumMap[b]?.t || 0}]));
-    saveArchivedSupply({epoch:fbo.epoch,closedAt,del:fbo.del,numbers,
+    return saveArchivedSupply({epoch:fbo.epoch,closedAt,del:{...fbo.del},numbers,
       items:fbo.items.map(it => ({...it,barcode:itemBarcode(it),article:itemArticle(it),name:itemName(it)}))});
   }
   const boxBase = "https://abuyusufuzdenov-png.github.io/kiz-app/";
@@ -3997,6 +4071,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     $("boxcardcount").textContent = (data.live ? "Текущая поставка" : "Архив") + " · " + data.items.length + " шт.";
     $("boxcardrows").innerHTML = data.rows.map(r => '<tr><td>' + esc(r.article || r.name || "Без артикула") +
       '<small>' + esc(r.barcode || ("GTIN " + r.gtin)) + '</small></td><td>' + r.n + '</td></tr>').join("");
+    $("boxstage").value = boxStage(card.epoch,card.box,data.live);
     const fixed = /^(?:\d{6,12}|WB_\d+)$/.test(card.box);
     $("boxcardnum").readOnly = fixed;
     if (document.activeElement !== $("boxcardnum")) $("boxcardnum").value = data.number;
@@ -4011,18 +4086,69 @@ window.createKizVerifier = function ({readOffers, signal}) {
       image.dataset.url = url;
     }
   }
-  function renderBoxArchive() {
-    const entries = Object.values(boxArchive).sort((a,b) => b.closedAt-a.closedAt);
-    $("boxarchive").hidden = !entries.some(s => s.items.length);
-    if (!$("boxarchive").open) return;
-    $("boxarchiveitems").innerHTML = entries.map(s => {
-      const counts = new Map();
-      for (const it of s.items) if (it.box) counts.set(it.box,(counts.get(it.box) || 0)+1);
-      return [...counts].map(([box,n]) => '<button type="button" class="archivebox" data-epoch="' + Number(s.epoch) +
-        '" data-card="' + esc(box) + '">Короб ' + esc(shortBoxName(box,s.numbers[box]?.n)) + ' · ' + n + ' шт. <small>' +
-        new Date(s.closedAt).toLocaleDateString("ru-RU") + '</small></button>').join("");
-    }).join("");
+  const stagesKey = "kiz-wb-stages-v1", stages = Object.create(null);
+  function mergeStages(updates) {
+    for (const [key,value] of Object.entries(updates || {})) {
+      if (!value || !Number.isSafeInteger(value.t) || !["В сборке","На складе","Отгружен"].includes(value.name)) continue;
+      const old=stages[key];
+      if (!old || value.t>old.t || (old.t===value.t && value.name>old.name)) stages[key]=value;
+    }
   }
+  try { mergeStages(JSON.parse(localStorage.getItem(stagesKey) || "{}")); } catch {}
+  function boxStage(epoch,box,live) {
+    return stages[boxLink(epoch,box)]?.name || (live ? "В сборке" : "На складе");
+  }
+  $("boxstage").onchange = e => {
+    if (!card || !cardData()) return;
+    const key=boxLink(card.epoch,card.box);
+    try {
+      mergeStages(JSON.parse(localStorage.getItem(stagesKey) || "{}"));
+      const entry={name:e.target.value,t:Math.max(Date.now(),(stages[key]?.t || 0)+1)};
+      const updated={...stages,[key]:entry};
+      localStorage.setItem(stagesKey,JSON.stringify(updated)); stages[key]=entry;
+    } catch { refreshBoxCard(); $("boxcardhint").textContent="Не удалось сохранить состояние короба."; return; }
+    render(); scheduleSync();
+  };
+  function registerRows() {
+    const rows=[];
+    for (const supply of [fbo,...Object.values(boxArchive).filter(x => x.epoch!==fbo.epoch)]) {
+      const boxes=new Map(), live=supply===fbo;
+      for (const it of supply.items) {
+        if (!it.box) continue;
+        const row=boxes.get(it.box) || {first:0,count:0};
+        row.count++;
+        if (it.t>1 && (!row.first || row.first>it.t)) row.first=it.t;
+        boxes.set(it.box,row);
+      }
+      for (const [box,entry] of boxes) {
+        const wb=live ? boxWbNo(box) : supply.numbers?.[box]?.n || "";
+        const name=/^[\p{L}\d_-]{1,24}$/u.test(box) ? box : wb || box;
+        rows.push({epoch:supply.epoch,box,name,date:entry.first||supply.epoch||0,
+          count:entry.count,wb,state:boxStage(supply.epoch,box,live),url:boxLink(supply.epoch,box)});
+      }
+    }
+    return rows.sort((a,b)=>b.date-a.date || a.url.localeCompare(b.url));
+  }
+  function renderBoxArchive() {
+    if (!$("boxarchive").open) return;
+    const rows=registerRows();
+    $("boxarchiveitems").innerHTML=rows.map(r=>'<button type="button" class="archivebox" data-epoch="'+r.epoch+
+      '" data-card="'+esc(r.box)+'"><span><b>Короб '+esc(r.name)+'</b> · '+r.count+' шт.<br><small>'+
+      esc([r.state,r.wb && "WB "+r.wb,r.date && new Date(r.date).toLocaleDateString("ru-RU")].filter(Boolean).join(" · "))+
+      '</small></span></button>').join("") || '<div class="file">Короба появятся после первого собранного товара.</div>';
+  }
+  $("regconnect").onclick=async () => {
+    const msg=$("regmessage");
+    if (!syncCfg.token) { msg.textContent="Сначала включите синхронизацию сканера."; return; }
+    try {
+      const id=await findOrCreateGist(), gist=await gh("/gists/"+id,{cache:"no-store"});
+      if (gist.public!==false || !/^[a-f0-9]{20,64}$/i.test(id) || !/^[a-z0-9-]+$/i.test(gist.owner?.login || "")) throw Error();
+      const url="https://gist.githubusercontent.com/"+gist.owner.login+"/"+id+"/raw/kiz-wb-register.json";
+      await navigator.clipboard.writeText(url);
+      msg.textContent="Адрес скопирован. В своей закрытой таблице выберите «КИЗ Сканер → Подключить реестр» и вставьте адрес. Храните его у себя.";
+      scheduleSync();
+    } catch { msg.textContent="Не удалось скопировать адрес. Проверьте синхронизацию и разрешение браузера на копирование."; }
+  };
   $("boxarchive").addEventListener("toggle",renderBoxArchive);
   $("boxarchiveitems").addEventListener("click",e => {
     const button = e.target.closest("[data-card]");
@@ -4034,7 +4160,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     card = null;
     if (location.hash.startsWith("#wb-box=")) history.replaceState(history.state,"",location.pathname+location.search);
   });
-  $("boxcardnum").addEventListener("change", e => {
+  $("boxcardnum").addEventListener("change", async e => {
     const data = cardData(); if (!data || e.target.readOnly) return;
     const n = e.target.value.trim();
     if (n && !/^\d{6,12}$/.test(n)) {
@@ -4043,7 +4169,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     if (data.live) setBoxNum(data.box,n);
     else {
       const supply = boxArchive[card.epoch], t = Math.max(Date.now(),(supply.numbers[data.box]?.t || 0)+1);
-      try { saveArchivedSupply({epoch:card.epoch,items:[],numbers:{[data.box]:{n,t}}}); }
+      try { await saveArchivedSupply({epoch:card.epoch,items:[],numbers:{[data.box]:{n,t}}}); }
       catch { e.target.value = data.number; $("boxcardhint").textContent = "Не удалось сохранить номер на устройстве."; return; }
       scheduleSync();
     }
@@ -4215,12 +4341,11 @@ window.createKizVerifier = function ({readOffers, signal}) {
   });
   $("fbonew").addEventListener("click", () => { $("fbonewconfirm").hidden = false; });
   $("fbonewno").addEventListener("click", () => { $("fbonewconfirm").hidden = true; });
-  $("fbonewyes").addEventListener("click", () => {
-    const next = Math.max(fbo.epoch+1,Date.now());
-    try { archiveCurrent(next); } catch { return fail("Не удалось сохранить архив на устройстве. Текущая поставка сохранена."); }
-    fbo = emptyFbo(next);
-    moveTarget = null; fboLastDel = null;
-    if (fboDelMode) setDelMode(false);
+  $("fbonewyes").addEventListener("click", async () => {
+    $("fbonewyes").disabled=true;
+    try { await startFboSupply(Math.max(fbo.epoch+1,Date.now())); }
+    catch { return fail("Не удалось сохранить архив. Текущая поставка сохранена."); }
+    finally { $("fbonewyes").disabled=false; }
     saveFbo(); $("fbonewconfirm").hidden = true; render();
     note("ok", "Начата новая поставка. Сканируйте QR-код первого короба.");
   });
@@ -5854,7 +5979,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   }
   function localDoc() {
     return {
-      v: 1, shopNames, boxArchive, fbs: shopDoc(shops[0]),
+      v: 1, shopNames, boxArchive, boxRegister:{v:1,rows:registerRows(),stages}, fbs: shopDoc(shops[0]),
       fbo: { epoch: fbo.epoch, del: fbo.del, items: fbo.items.map((it) => ({ kiz: it.kiz, box: it.box, gtin: it.gtin, barcode: it.barcode || "", t: it.t || 1, ...(it.boxT ? { boxT: it.boxT } : {}) })) },
       gtin: gtinMap, bc: bcMap, boxnum: boxNumMap, req: readReq(shops[0]),
       second: { fbs: shopDoc(shops[1]), req: readReq(shops[1]) }, ozon: ozon.outgoing()
@@ -5906,24 +6031,25 @@ window.createKizVerifier = function ({readOffers, signal}) {
     localStorage.setItem(shopKey(REQ_STORE, shop), JSON.stringify(remote));
     if (reqShop() === shop) loadReq();
   }
-  function mergeRemote(R) {
+  async function mergeRemote(R) {
     if (!R || R.v !== 1) return;
     applyingRemote = true;
     try {
       shops.forEach(shop => storeShopName(shop.id, R.shopNames?.[shop.id], true));
       mergeShop(shops[0], R.fbs);
       mergeShop(shops[1], R.second?.fbs);
-      for (const snapshot of Object.values(R.boxArchive || {})) saveArchivedSupply(snapshot);
+      if (R.boxRegister?.stages) {
+        mergeStages(R.boxRegister.stages);
+        if (Object.keys(stages).length) localStorage.setItem(stagesKey,JSON.stringify(stages));
+      }
+      for (const snapshot of Object.values(R.boxArchive || {})) {
+        if (JSON.stringify(boxArchive[snapshot.epoch])!==JSON.stringify(snapshot)) await saveArchivedSupply(snapshot);
+      }
       if (R.fbo) {
         const remoteEpoch = R.fbo.epoch || 0;
-        if (remoteEpoch > fbo.epoch) {
-          archiveCurrent(remoteEpoch);
-          fbo = emptyFbo(remoteEpoch);
-          moveTarget = null; fboLastDel = null;
-          if (fboDelMode) setDelMode(false);
-        }
+        if (remoteEpoch > fbo.epoch) await startFboSupply(remoteEpoch);
         if (remoteEpoch === fbo.epoch) mergeFboItems(fbo,R.fbo);
-        else saveArchivedSupply({...R.fbo,epoch:remoteEpoch,closedAt:boxArchive[remoteEpoch]?.closedAt || fbo.epoch});
+        else await saveArchivedSupply({...R.fbo,epoch:remoteEpoch,closedAt:boxArchive[remoteEpoch]?.closedAt || fbo.epoch});
       }
       // directories: keep local entries, take what is missing
       // entries corrected by hand carry a time `t`: the newer correction wins on every device
@@ -5948,7 +6074,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     found.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
     lastResolve = Date.now();
     if (!found.length) return "";
-    for (const extra of found.slice(1)) { const R = await readGist(extra.id); if (R) mergeRemote(R); }
+    for (const extra of found.slice(1)) { const R = await readGist(extra.id); if (R) await mergeRemote(R); }
     if (found.length > 1) render();
     if (syncCfg.gist !== found[0].id) { syncCfg.gist = found[0].id; saveSyncCfg(); lastRemote = ""; }
     return found[0].id;
@@ -5962,14 +6088,15 @@ window.createKizVerifier = function ({readOffers, signal}) {
     return "kiz-ozon-" + id + ".json";
   }
   function gistFiles(doc, previous) {
-    const { second, ozon, boxArchive, ...legacy } = doc, files = {};
-    const { second: oldSecond, ozon: oldOzon, boxArchive: oldArchive, ...oldLegacy } = previous || {};
+    const { second, ozon, boxArchive, boxRegister, ...legacy } = doc, files = {};
+    const { second: oldSecond, ozon: oldOzon, boxArchive: oldArchive, boxRegister: oldRegister, ...oldLegacy } = previous || {};
     function add(name, value, old) {
       const content = JSON.stringify(value);
       if (content !== JSON.stringify(old)) files[name] = { content };
     }
     for (const [epoch,entry] of Object.entries(boxArchive || {}))
       add("kiz-wb-boxes-" + epoch + ".json",entry,oldArchive?.[epoch]);
+    if (boxRegister) add("kiz-wb-register.json",boxRegister,oldRegister);
     add(GIST_FILE,legacy,previous ? oldLegacy : undefined);
     add(SECOND_FILE,second,oldSecond);
     if (ozon) add(deviceFile(),ozon,oldOzon);
@@ -5995,6 +6122,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
       try { return JSON.parse(text); } catch (e) { throw new Error("Не удалось прочитать данные синхронизации с GitHub, попробую ещё раз."); }
     }
     const doc = await readFile(f);
+    if (g.files["kiz-wb-register.json"]) doc.boxRegister=await readFile(g.files["kiz-wb-register.json"]);
     const archives = Object.entries(g.files).filter(([name]) => /^kiz-wb-boxes-\d+\.json$/.test(name));
     if (archives.length) doc.boxArchive = {};
     for (const [name,file] of archives) {
@@ -6032,7 +6160,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
       const id = await findOrCreateGist();
       const R = await readGist(id);
       const remoteText = R ? JSON.stringify(R) : "";
-      if (R && remoteText !== lastRemote) { mergeRemote(R); render(); }
+      if (R && remoteText !== lastRemote) { await mergeRemote(R); render(); }
       lastRemote = remoteText;
       const doc = localDoc(), mine = JSON.stringify(doc);
       const files = gistFiles(doc, R);
@@ -7416,16 +7544,15 @@ window.createKizVerifier = function ({readOffers, signal}) {
     restore(shop);
   });
   window.addEventListener("storage", e => {
-    if (e.key?.startsWith(archivePrefix) && e.newValue) {
-      try { const entry = readStoredArchive(e.key); if (entry) { boxArchive[entry.epoch] = entry; render(); } } catch {}
-    }
+    if (e.key?.startsWith(archivePrefix) && e.newValue) archiveReady.then(()=>migrateArchive(e.key)).then(render).catch(()=>{});
+    if (e.key===stagesKey && e.newValue) { try { mergeStages(JSON.parse(e.newValue)); render(); } catch {} }
     const shop = shops.find(s => shopNameKey(s.id) === e.key);
     if (shop && e.newValue) { storeShopName(shop.id, JSON.parse(e.newValue), false); render(); }
   });
   if (shops.every((s) => s.demo)) shops[0].rows = DEMO_ROWS.map((r) => Object.assign({}, r));
   render();
   if (!matchMedia("(pointer: coarse)").matches) $("optsbox").open = true;
-  initSync();
+  archiveReady.then(()=>{ render(); initSync(); });
   function openLinkedBox() { if (location.hash.startsWith("#wb-box=")) readBoxLink(boxBase + location.hash); }
   window.addEventListener("hashchange",openLinkedBox);
   openLinkedBox();
