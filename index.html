@@ -473,9 +473,28 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
 #boxarchiveitems { display:grid; gap:6px; margin:8px 0; }
 #boxarchive .gbtns { margin:8px 0; }
 .archivebox { text-align:left; }
-#boxpaper { display:none; }
+#boxpaper,#boxlistpaper { display:none; }
+@media screen {
+  body.prepare-box-list #boxlistpaper { position:fixed; left:-250mm; top:0; display:block; visibility:hidden; }
+}
+.compositionlabel { box-sizing:border-box; width:58mm; height:39.7mm; padding:1.7mm 2mm; background:#fff; color:#000;
+  display:flex; flex-direction:column; font:9.5pt/1.1 Arial,sans-serif; text-align:left; }
+.compositiontitle { font:bold 11pt/1.05 Arial,sans-serif; overflow-wrap:anywhere; padding-bottom:.6mm; }
+.compositionrow,.compositionlegend,.compositionfoot { display:flex; justify-content:space-between; gap:1.5mm; }
+.compositionrow > :first-child { min-width:0; overflow-wrap:anywhere; }
+.compositionrow > b,.compositionlegend > :last-child { flex:none; min-width:5mm; text-align:right; }
+.compositionlegend { border-bottom:.25mm solid black; font-size:7.5pt; line-height:1.2; padding-bottom:.45mm; }
+.compositionlines { flex:1 1 0; min-height:0; }
+.compositionrow { padding-top:.45mm; }
+.compositionfoot { flex:none; align-items:baseline; border-top:.25mm solid black; padding-top:.5mm; font-size:8.5pt; }
+.compositionfoot small { font:7pt Arial,sans-serif; white-space:nowrap; }
 @page internalBox { size:58mm 40mm; margin:0; }
 @media print {
+  body.print-list { margin:0!important; padding:0!important; background:white; }
+  body.print-list::before,body.print-list > :not(#boxlistpaper),body.print-list dialog::backdrop { display:none!important; }
+  body.print-list #boxlistpaper { display:block; page:internalBox; }
+  .compositionlabel { page:internalBox; break-inside:avoid; }
+  .compositionlabel + .compositionlabel { break-before:page; }
   body.print-box { margin:0!important; padding:0!important; background:white; }
   body.print-box::before,body.print-box > :not(#boxpaper),body.print-box dialog::backdrop { display:none!important; }
   body.print-box #boxpaper { page:internalBox; box-sizing:border-box; width:58mm; height:39.8mm; padding:2mm; display:flex; align-items:center; gap:1mm; color:black; background:white; overflow:hidden; font:8pt/1.15 Arial,sans-serif; }
@@ -779,7 +798,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   <div id="boxcardbody">
     <div id="boxcardcount" class="file"></div>
     <div id="boxcardqr" aria-label="Внутренний QR короба"></div>
-    <button type="button" id="boxcardprint">Печать QR · 58 × 40 мм</button>
+    <div class="gbtns"><button type="button" id="boxcardprint">Печать QR · 58 × 40 мм</button>
+      <button type="button" id="boxlistprint">Печать состава · 58 × 40 мм</button></div>
     <table aria-label="Состав короба"><thead><tr><th>Товар</th><th>Шт.</th></tr></thead><tbody id="boxcardrows"></tbody></table>
     <label class="boxnum">№ на WB <input id="boxcardnum" inputmode="numeric" maxlength="12" placeholder="Номер короба"></label>
     <label class="boxnum">Состояние <select id="boxstage"><option disabled>В архиве</option><option>В сборке</option><option>На складе</option><option>Отгружен</option></select></label>
@@ -787,6 +807,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <div class="gbtns"><button type="button" id="boxcardgoods">Товары для WB</button><button type="button" id="boxcardboxes">Короба для WB</button></div>
   </div>
 </dialog>
+<div id="boxlistpaper" aria-hidden="true"></div>
 <div id="boxpaper" aria-hidden="true"><div id="boxpaperqr"></div><div>WB FBO<br>Короб<strong id="boxpapername"></strong></div></div>
 <script src="xlsx.full.min.js"></script>
 <script>
@@ -4076,6 +4097,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     const fixed = /^(?:\d{6,12}|WB_\d+)$/.test(card.box);
     $("boxcardnum").readOnly = fixed;
     if (document.activeElement !== $("boxcardnum")) $("boxcardnum").value = data.number;
+    $("boxlistprint").disabled = !data.rows.length;
     $("boxcardgoods").disabled = !data.rows.length || data.rows.some(r => !r.barcode);
     $("boxcardboxes").disabled = $("boxcardgoods").disabled || !data.number;
     $("boxcardhint").textContent = !data.rows.length ? "В коробе пока нет товаров." : data.rows.some(r => !r.barcode) ?
@@ -4110,7 +4132,18 @@ window.createKizVerifier = function ({readOffers, signal}) {
     } catch { refreshBoxCard(); $("boxcardhint").textContent="Не удалось сохранить состояние короба."; return; }
     render(); scheduleSync();
   };
-  function registerRows() {
+  function articleTotals(lines) {
+    const products = new Map();
+    for (const line of lines) {
+      const article = line.article || ("Без артикула · " + (line.barcode || line.gtin || "код неизвестен"));
+      const product = products.get(article) || {article,name:"",quantity:0};
+      product.quantity += line.n;
+      if (!product.name && line.name) product.name = line.name;
+      products.set(article,product);
+    }
+    return [...products.values()].sort((a,b)=>a.article.localeCompare(b.article,"ru"));
+  }
+  function registerRows(includeProducts = false) {
     const rows=[];
     for (const supply of [fbo,...Object.values(boxArchive).filter(x => x.epoch!==fbo.epoch)]) {
       const boxes=new Map(), live=supply===fbo;
@@ -4121,11 +4154,20 @@ window.createKizVerifier = function ({readOffers, signal}) {
         if (it.t>1 && (!row.first || row.first>it.t)) row.first=it.t;
         boxes.set(it.box,row);
       }
+      if (includeProducts) {
+        for (const line of fboSummary(supply.items)) {
+          const box = boxes.get(line.box);
+          if (!box) continue;
+          if (!box.lines) box.lines = [];
+          box.lines.push(line);
+        }
+      }
       for (const [box,entry] of boxes) {
         const wb=live ? boxWbNo(box) : supply.numbers?.[box]?.n || "";
         const name=/^[\p{L}\d_-]{1,24}$/u.test(box) ? box : wb || box;
         rows.push({epoch:supply.epoch,box,name,date:entry.first||supply.epoch||0,
-          count:entry.count,wb,state:boxStage(supply.epoch,box,live),url:boxLink(supply.epoch,box)});
+          count:entry.count,wb,state:boxStage(supply.epoch,box,live),url:boxLink(supply.epoch,box),
+          ...(includeProducts ? {products:articleTotals(entry.lines)} : {})});
       }
     }
     return rows.sort((a,b)=>b.date-a.date || a.url.localeCompare(b.url));
@@ -4185,10 +4227,58 @@ window.createKizVerifier = function ({readOffers, signal}) {
     const d = cardData(); if (!d) return;
     $("boxpaperqr").innerHTML = $("boxcardqr").innerHTML;
     $("boxpapername").textContent = shortBoxName(d.box,d.number);
+    document.body.classList.remove("print-list");
     document.body.classList.add("print-box");
     window.print();
   };
-  window.addEventListener("afterprint",() => document.body.classList.remove("print-box"));
+  $("boxlistprint").onclick = () => {
+    const data = cardData();
+    if (!data?.rows.length) return;
+    const paper = $("boxlistpaper");
+    paper.replaceChildren();
+    document.body.classList.add("prepare-box-list");
+    function addPage() {
+      const page = document.createElement("div"); page.className = "compositionlabel";
+      page.innerHTML = '<div class="compositiontitle"></div><div class="compositionlegend"><span>Артикул</span><span>Шт.</span></div>'+
+        '<div class="compositionlines"></div><div class="compositionfoot"><b></b><small></small></div>';
+      page.firstElementChild.textContent = "Короб " + shortBoxName(data.box,data.number);
+      page.querySelector(".compositionfoot b").textContent = "Всего в коробе: " + data.items.length + " шт.";
+      paper.append(page);
+      return page.querySelector(".compositionlines");
+    }
+    try {
+      let lines = addPage();
+      for (const product of articleTotals(data.rows)) {
+        let chars = Array.from(product.article);
+        while (chars.length) {
+          const row = document.createElement("div"); row.className = "compositionrow";
+          const sku = document.createElement("span"), quantity = document.createElement("b");
+          row.append(sku,quantity); lines.append(row);
+          sku.textContent = chars.join(""); quantity.textContent = product.quantity;
+          const fits = () => row.getBoundingClientRect().bottom <= lines.getBoundingClientRect().bottom + 0.15;
+          if (fits()) break;
+          if (lines.childElementCount > 1) { row.remove(); lines = addPage(); continue; }
+          // An unusually long identifier can span labels. Print its quantity once, on its final line.
+          quantity.textContent = "";
+          let low = 1, high = chars.length-1;
+          while (low < high) {
+            const mid = Math.ceil((low+high)/2);
+            sku.textContent = chars.slice(0,mid).join("");
+            if (fits()) low = mid; else high = mid-1;
+          }
+          sku.textContent = chars.slice(0,low).join("");
+          chars = chars.slice(low); lines = addPage();
+        }
+      }
+      const pages = [...paper.children];
+      pages.forEach((page,i) => { page.querySelector("small").textContent = (i+1) + "/" + pages.length; });
+      document.body.classList.remove("print-box");
+      document.body.classList.add("print-list");
+      window.print();
+    } finally { document.body.classList.remove("prepare-box-list"); }
+  };
+  window.addEventListener("afterprint",() => document.body.classList.remove("print-box","print-list"));
+
 
   function renderFbo() {
     renderBoxArchive();
@@ -5982,7 +6072,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   }
   function localDoc() {
     return {
-      v: 1, shopNames, boxArchive, boxRegister:{v:1,rows:registerRows(),stages}, fbs: shopDoc(shops[0]),
+      v: 1, shopNames, boxArchive, boxRegister:{v:1,rows:registerRows(true),stages}, fbs: shopDoc(shops[0]),
       fbo: { epoch: fbo.epoch, del: fbo.del, items: fbo.items.map((it) => ({ kiz: it.kiz, box: it.box, gtin: it.gtin, barcode: it.barcode || "", t: it.t || 1, ...(it.boxT ? { boxT: it.boxT } : {}) })) },
       gtin: gtinMap, bc: bcMap, boxnum: boxNumMap, req: readReq(shops[0]),
       second: { fbs: shopDoc(shops[1]), req: readReq(shops[1]) }, ozon: ozon.outgoing()
@@ -6066,23 +6156,34 @@ window.createKizVerifier = function ({readOffers, signal}) {
   }
   // The spreadsheet can read only this separate summary. Its URL cannot identify the assembly gist.
   const registerDescription="kiz-wb-box-register-v1", registerFile="kiz-wb-register.json", csvFile="wb-box-register.csv";
+  const productsFile = "wb-box-products.csv";
   let registerTargets=[], mirrorAt=0, lastMirror="";
   function isRegisterGist(g) {
     return g?.public===false && g.description===registerDescription && /^[a-f0-9]{20,64}$/i.test(g.id) &&
-      /^[a-z0-9-]+$/i.test(g.owner?.login || "") && Object.keys(g.files || {}).every(k=>k===registerFile || k===csvFile) && !!g.files?.[registerFile];
+      /^[a-z0-9-]+$/i.test(g.owner?.login || "") && Object.keys(g.files || {}).every(k=>k===registerFile || k===csvFile || k===productsFile) && !!g.files?.[registerFile];
   }
   function mirrorContent(register) { return JSON.stringify({v:1,rows:register.rows}); }
+  function csvField(v) {
+    let text=String(v??"").replace(/[\r\n\t]+/g," ");
+    if (/^[=+@-]/.test(text.trimStart())) text="'"+text;
+    return '"'+text.replace(/"/g,'""')+'"';
+  }
   function registerCSV(register) {
-    const field=v=>{
-      let text=String(v??"").replace(/[\r\n\t]+/g," ");
-      if (/^[=+@-]/.test(text.trimStart())) text="'"+text;
-      return '"'+text.replace(/"/g,'""')+'"';
-    };
     return register.rows.map(r=>[r.date ? new Date(r.date).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"}) : "",
-      "Короб "+r.name,r.count,r.wb ? "№ "+r.wb : "",r.state,r.url].map(field).join(",")).join("\n") || ",,,,,";
+      "Короб "+r.name,r.count,r.wb ? "№ "+r.wb : "",r.state,r.url].map(csvField).join(",")).join("\n") || ",,,,,";
   }
   function mirrorFiles(register) {
-    return {[registerFile]:{content:mirrorContent(register)},[csvFile]:{content:registerCSV(register)}};
+    const files = {[registerFile]:{content:mirrorContent(register)},[csvFile]:{content:registerCSV(register)}};
+    // A previous scanner version can still supply a register without a breakdown.
+    // Leave the most recent complete product report in place until the next full sync.
+    if (register.rows.every(row=>Array.isArray(row.products))) {
+      const lines = register.rows.flatMap(box=>box.products.map(product=>[
+        "Короб "+box.name, "Арт. "+product.article, product.name, product.quantity,
+        box.state, box.wb ? "№ "+box.wb : "", box.url
+      ].map(csvField).join(",")));
+      files[productsFile] = {content:lines.join("\n") || ",,,,,,"};
+    }
+    return files;
   }
   async function registerSource() {
     await resolveGists();
@@ -6095,7 +6196,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
       registerTargets=[created]; lastMirror=content; mirrorAt=Date.now();
     }
     const chosen=registerTargets[0];
-    if (!chosen.files[csvFile]) {
+    if (!chosen.files[csvFile] || !chosen.files[productsFile]) {
       const current=await gh("/gists/"+chosen.id,{cache:"no-store"});
       if (!isRegisterGist(current)) throw Error("Проверьте источник сводки.");
       await gh("/gists/"+chosen.id,{method:"PATCH",body:JSON.stringify({files:mirrorFiles(state.boxRegister)})});
@@ -6110,7 +6211,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     for (const target of registerTargets) {
       const current=await gh("/gists/"+target.id,{cache:"no-store"});
       if (!isRegisterGist(current)) throw Error("Проверьте подключение копии реестра.");
-      if (current.files[registerFile].content!==content || !current.files[csvFile])
+      if (current.files[registerFile].content!==content || !current.files[csvFile] || !current.files[productsFile])
         await gh("/gists/"+target.id,{method:"PATCH",body:JSON.stringify({files:mirrorFiles(register)})});
     }
     lastMirror=content;
