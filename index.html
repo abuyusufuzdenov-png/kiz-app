@@ -782,7 +782,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <button type="button" id="boxcardprint">Печать QR · 58 × 40 мм</button>
     <table aria-label="Состав короба"><thead><tr><th>Товар</th><th>Шт.</th></tr></thead><tbody id="boxcardrows"></tbody></table>
     <label class="boxnum">№ на WB <input id="boxcardnum" inputmode="numeric" maxlength="12" placeholder="Номер короба"></label>
-    <label class="boxnum">Состояние <select id="boxstage"><option>В сборке</option><option>На складе</option><option>Отгружен</option></select></label>
+    <label class="boxnum">Состояние <select id="boxstage"><option disabled>В архиве</option><option>В сборке</option><option>На складе</option><option>Отгружен</option></select></label>
     <div id="boxcardhint" class="file" role="status"></div>
     <div class="gbtns"><button type="button" id="boxcardgoods">Товары для WB</button><button type="button" id="boxcardboxes">Короба для WB</button></div>
   </div>
@@ -4097,7 +4097,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   }
   try { mergeStages(JSON.parse(localStorage.getItem(stagesKey) || "{}")); } catch {}
   function boxStage(epoch,box,live) {
-    return stages[boxLink(epoch,box)]?.name || (live ? "В сборке" : "На складе");
+    return stages[boxLink(epoch,box)]?.name || (live ? "В сборке" : "В архиве");
   }
   $("boxstage").onchange = e => {
     if (!card || !cardData()) return;
