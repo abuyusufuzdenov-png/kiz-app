@@ -600,7 +600,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <details id="czsettings" style="margin:8px 0">
       <summary>Проверка КИЗ · Честный знак</summary>
       <p id="czconnection" aria-live="polite">Для проверки КИЗ подключите рабочий компьютер.</p>
-      <p class="file">На компьютере с электронной подписью запустите Connect.cmd и оставьте открытыми его окно и вкладку сканера. На телефоне откройте свой обычный ярлык и нажмите «Подключить телефон». Код нужен при первом подключении. Затем телефон восстанавливает связь сам. Оба устройства должны быть в одной локальной сети, с включённой синхронизацией одного аккаунта.</p>
+      <p class="file">На компьютере с электронной подписью запустите Connect.cmd и оставьте открытыми его окно и вкладку сканера. На телефоне откройте свой обычный ярлык и нажмите «Подключить телефон». Код нужен при первом подключении. Затем телефон восстанавливает связь сам. На обоих устройствах включите синхронизацию одного аккаунта. Если телефон и компьютер в разных сетях, на телефоне включите «Проверять через интернет».</p>
+      <label hidden><input type="checkbox" id="cznet"> Проверять через интернет (4G/5G)</label>
       <div class="opts">
         <a href="data:application/zip;base64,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" download="KIZ-Connect-Windows.zip">Скачать Connect для компьютера</a>
         <button type="button" id="czpair">Подключить телефон</button>
@@ -3129,8 +3130,8 @@ var qrcode = function() {
 
 </script>
 <script>
-// The local helper keeps the CRPT session. Other scanners receive only check results over a paired data channel.
-window.createKizVerifier = function ({readOffers, signal}) {
+// The Windows helper owns the CRPT session. Paired phones verify through a direct channel or encrypted mail.
+window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) {
   const label = document.getElementById("czconnection");
   const badge = document.getElementById("czstatus");
   const hostButton = document.getElementById("czhost");
@@ -3170,7 +3171,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
         !Number.isSafeInteger(packet.time) || packet.pair !== pair.id) return false;
     const payload = new TextEncoder().encode(JSON.stringify(["cz-v1",name,pair.id,packet.time,type,sdp.sdp]));
     const key = await crypto.subtle.importKey("raw",bytes(pair.key),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
-    if (!verify) return hex(await crypto.subtle.sign("HMAC",key,payload));
+    if (!verify) return hex(new Uint8Array(await crypto.subtle.sign("HMAC",key,payload)));
     return typeof packet.mac === "string" && /^[a-f0-9]{64}$/.test(packet.mac) &&
       crypto.subtle.verify("HMAC",key,bytes(packet.mac),payload);
   }
@@ -3208,11 +3209,12 @@ window.createKizVerifier = function ({readOffers, signal}) {
       return await response.json();
     } finally { clearTimeout(timer); }
   }
-  async function localCheck(cis) {
+  async function localCheck(cis, expectedInn) {
     try {
       const r = await localRequest("/check?cis=" + encodeURIComponent(cis));
       if (r.cis !== cis) return pending("Ответ относится к другому КИЗ.");
       if (r.detail) return pending(r.detail);
+      if (expectedInn && r.ownInn!==expectedInn) return pending("Проверьте ИП в Connect на рабочем компьютере.");
       const states = {
         RETIRED:"КИЗ выведен из оборота.", WRITTEN_OFF:"КИЗ списан.", EMITTED:"КИЗ ещё не введён в оборот.",
         APPLIED:"КИЗ нанесён, но ещё не введён в оборот.", DISAGGREGATION:"Упаковка расформирована."
@@ -3262,8 +3264,204 @@ window.createKizVerifier = function ({readOffers, signal}) {
       try { phone.send(JSON.stringify({id,...message})); } catch { finish(pending("Телефон потерял связь с компьютером.")); }
     });
   }
+  // Only the paired browsers know the key. The mailbox carries encrypted requests and responses.
+  const internetMode = () => !session && localStorage.getItem("cz-internet-mode") === "1";
+  const netSwitch = document.getElementById("cznet");
+  netSwitch.parentElement.hidden = !!session;
+  netSwitch.checked = internetMode();
+  let netTab;
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  const activeMail = new Map();
+  let remoteSeen = 0, remoteProbe = null, nextProbe = 0, activeChecks = 0;
+  let servicing = false, nextService = 0;
+  async function mailKey(pair) {
+    const material = await crypto.subtle.importKey("raw",bytes(pair.key),"HKDF",false,["deriveKey"]);
+    return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:encoder.encode(pair.id),
+      info:encoder.encode("kiz-internet-mail-v1")},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  async function seal(pair,name,message) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)), time = Date.now();
+    const alg = {name:"AES-GCM",iv,additionalData:encoder.encode(JSON.stringify([name,pair.id,time]))};
+    const data = await crypto.subtle.encrypt(alg,await mailKey(pair),encoder.encode(JSON.stringify(message)));
+    return {time,iv:hex(iv),data:hex(new Uint8Array(data))};
+  }
+  async function unseal(pair,name,packet,ttl = 180000) {
+    if (!packet || !Number.isSafeInteger(packet.time) || Math.abs(Date.now()-packet.time)>ttl ||
+        !/^[a-f0-9]{24}$/.test(packet.iv) || typeof packet.data!=="string" ||
+        packet.data.length>8192 || !/^(?:[a-f0-9]{2})+$/.test(packet.data)) throw Error("Некорректное сообщение.");
+    const alg = {name:"AES-GCM",iv:bytes(packet.iv),additionalData:encoder.encode(JSON.stringify([name,pair.id,packet.time]))};
+    return JSON.parse(decoder.decode(await crypto.subtle.decrypt(alg,await mailKey(pair),bytes(packet.data))));
+  }
+  function currentPhone(pair,start) {
+    const stored = saved(phoneStore);
+    return start === generation && internetMode() && stored?.id === pair.id && stored.key === pair.key;
+  }
+  async function remoteRequest(pair,cis) {
+    const start = generation, id = crypto.randomUUID(), slot = cis ? "check" : "ready";
+    netTab ||= crypto.randomUUID();
+    const day=Math.floor(Date.now()/86400000);
+    const file = pair.id+"-"+day+"-"+netTab+"-"+slot+".json", input = "in-"+file, output = "out-"+file;
+    const stop = Date.now()+65000;
+    let timer;
+    const deadline = new Promise((_,reject)=>{ timer=setTimeout(()=>reject(Error("Рабочий компьютер не ответил вовремя. Повторите проверку.")),65000); });
+    deadline.catch(()=>{});
+    const bounded = operation => Promise.race([operation,deadline]);
+    try {
+      if (!navigator.onLine) throw Error("На телефоне нет интернета.");
+      const packet = await seal(pair,input,{id,cis});
+      if (!currentPhone(pair,start)) throw Error("Подключение изменилось.");
+      await bounded(mailWrite({[input]:packet},false));
+      while (currentPhone(pair,start) && Date.now()<stop) {
+        await sleep(1800);
+        const files = await bounded(mailRead(false)), text = files[output]?.content;
+        if (!text) continue;
+        let reply;
+        try { reply = await unseal(pair,output,JSON.parse(text)); } catch { continue; }
+        if (reply.id!==id || reply.cis!==cis || !currentPhone(pair,start) || Date.now()>=stop) continue;
+        remoteSeen=Date.now(); nextProbe=remoteSeen+90000;
+        showStatus(reply.connection || "unknown");
+        setLabel("Связь с рабочим компьютером через интернет.");
+        return reply.result || pending("Рабочий компьютер не подтвердил проверку.");
+      }
+      throw Error("Рабочий компьютер не ответил через интернет. Оставьте Connect и его вкладку открытыми на компьютере.");
+    } catch (e) {
+      const reason=e.waitMs ? "Сервис связи временно ограничил запросы. Повторите проверку примерно через "+Math.ceil(e.waitMs/60000)+" мин." :
+        e.message || "Нет связи с рабочим компьютером.";
+      if (currentPhone(pair,start)) {
+        if (cis || (!activeChecks && Date.now()-remoteSeen>85000)) { showStatus("unknown"); setLabel(reason); }
+        nextProbe = Math.max(nextProbe,Date.now()+Math.max(20000,e.waitMs||0));
+      }
+      return pending(reason);
+    } finally { clearTimeout(timer); }
+  }
+  async function probeInternet() {
+    const pair = saved(phoneStore);
+    if (!validPair(pair)) { showStatus("offline"); return; }
+    if (!navigator.onLine) { showStatus("offline"); return; }
+    if (document.hidden || remoteProbe || activeChecks || Date.now()<nextProbe) return;
+    if (!remoteSeen) showStatus("checking");
+    remoteProbe=remoteRequest(pair,null);
+    try { await remoteProbe; } finally { remoteProbe=null; }
+  }
+  async function serveInternet() {
+    if (!session || !hostInn || !Object.keys(trusted()).length || !navigator.onLine || servicing || Date.now()<nextService) return;
+    const account=hostInn, start=generation;
+    servicing=true; nextService=Date.now()+3500;
+    try {
+      const files=await mailRead(true), changes={}, guards=[];
+      for (const [name,file] of Object.entries(files)) {
+        const match=/^in-([a-f0-9-]{36})-(\d{5,6})-([a-f0-9-]{36})-(check|ready)\.json$/.exec(name);
+        if (!match || !validId(match[1]) || !validId(match[3])) continue;
+        const out="out-"+name.slice(3);
+        // Slots have a date in their name so removing a retired slot cannot delete a new request.
+        if (Number(match[2]) < Math.floor(Date.now()/86400000)-2) {
+          changes[name]=null;
+          if (files[out]) changes[out]=null;
+          activeMail.delete(name); continue;
+        }
+        const pair={id:match[1],key:trusted()[match[1]]};
+        if (!validPair(pair)) continue;
+        let packet;
+        try { packet=JSON.parse(file.content); } catch { continue; }
+        if (activeMail.get(name)?.seen===file.content && files[out]?.content===activeMail.get(name).sent) continue;
+        let msg;
+        try { msg=await unseal(pair,name,packet); } catch { continue; }
+        if (!validId(msg.id) || (match[4]==="ready" ? msg.cis!==null : !validCis(msg.cis))) continue;
+        // Across refreshes and reconnects, reuse a completed response to the same request.
+        if (files[out]?.content) {
+          try {
+            const prior=await unseal(pair,out,JSON.parse(files[out].content));
+            if (prior.id===msg.id && prior.cis===msg.cis) {
+              activeMail.set(name,{seen:file.content,sent:files[out].content}); continue;
+            }
+          } catch {}
+        }
+        const allowed=()=>generation===start && account===hostInn && trusted()[pair.id]===pair.key;
+        if (!allowed()) continue;
+        let connection, result=null;
+        if (msg.cis) {
+          result=await localCheck(msg.cis,account);
+          connection=["allow","deny"].includes(result?.state) ? "online" : "unknown";
+        } else {
+          try { const ready=await localRequest("/ready"); connection=ready.inn===account ? ready.connection || "update" : "unknown"; }
+          catch { connection="offline"; }
+        }
+        if (!allowed()) continue;
+        changes[out]=await seal(pair,out,{id:msg.id,cis:msg.cis,connection,result});
+        guards.push({out,name,allowed,seen:file.content});
+      }
+      for (const {out,allowed} of guards) if (!allowed()) delete changes[out];
+      if (Object.keys(changes).length) {
+        await mailWrite(changes,true);
+        for (const {out,name,seen} of guards) if (changes[out]) activeMail.set(name,{seen,sent:JSON.stringify(changes[out])});
+      }
+    } catch (e) { nextService=Date.now()+Math.max(10000,e.waitMs || 0); }
+    finally { servicing=false; }
+  }
+
+  // First remote enrollment uses an ephemeral ECDH exchange and a code shown only on the phone.
+  // The host commits the pairing only after the phone proves possession of the derived key.
+  const agreement={name:"ECDH",namedCurve:"P-256"};
+  async function enrollKey(privateKey,other,id,code) {
+    if (typeof other!=="string" || !/^04[a-f0-9]{128}$/.test(other)) throw Error("Некорректный запрос подключения.");
+    const pub=await crypto.subtle.importKey("raw",bytes(other),agreement,false,[]);
+    const shared=await crypto.subtle.deriveBits({name:"ECDH",public:pub},privateKey,256);
+    const material=await crypto.subtle.importKey("raw",shared,"HKDF",false,["deriveBits"]);
+    const bits=await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt:encoder.encode(id),info:encoder.encode("kiz-pair-v1/"+code)},material,256);
+    return {id,key:hex(new Uint8Array(bits))};
+  }
+  async function enrollInternet() {
+    const start=generation,id=crypto.randomUUID(), offer="cz-offer-"+id+".json", answer="cz-answer-"+id+".json", confirm="cz-confirm-"+id+".json";
+    await readOffers();
+    const secret=await crypto.subtle.generateKey(agreement,true,["deriveBits"]);
+    const digits=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,"0");
+    const code=id.slice(0,4)+"-"+digits;
+    const pub=hex(new Uint8Array(await crypto.subtle.exportKey("raw",secret.publicKey)));
+    await signal(offer,{internet:1,time:Date.now(),pub});
+    try {
+      setLabel("На компьютере нажмите «Разрешить подключение телефона» и введите код "+code+".");
+      const reply=await waitFile(answer);
+      const pair=await enrollKey(secret.privateKey,reply.pub,id,code);
+      try { if ((await unseal(pair,answer,reply.proof)).id!==id) throw Error(); }
+      catch { throw Error("Код не совпал. Повторите подключение."); }
+      if (start!==generation || !internetMode()) throw Error("Подключение отменено.");
+      await signal(confirm,await seal(pair,confirm,{id}));
+      const done="cz-done-"+id+".json";
+      if ((await unseal(pair,done,await waitFile(done))).id!==id || start!==generation || !internetMode()) throw Error("Подключение отменено.");
+      localStorage.setItem(phoneStore,JSON.stringify(pair)); rememberedControls();
+      nextProbe=0; setLabel("Компьютер запомнен. Проверяем связь через интернет…"); probeInternet();
+    } finally { signal(offer,null).catch(()=>{}); signal(confirm,null).catch(()=>{}); }
+  }
+  async function approveInternet(offer,packet,code) {
+    const id=offer.slice(9,-5),start=generation,account=hostInn;
+    if (!account || !validId(id) || accepting.has(offer)) throw Error("Запрос уже обрабатывается или Connect ещё не готов.");
+    const answer="cz-answer-"+id+".json",confirm="cz-confirm-"+id+".json",done="cz-done-"+id+".json";
+    accepting.add(offer);
+    try {
+      const secret=await crypto.subtle.generateKey(agreement,true,["deriveBits"]);
+      const pair=await enrollKey(secret.privateKey,packet.pub,id,code);
+      const pub=hex(new Uint8Array(await crypto.subtle.exportKey("raw",secret.publicKey)));
+      await signal(answer,{pub,proof:await seal(pair,answer,{id})});
+      setLabel("Телефон подтверждает код подключения…");
+      if ((await unseal(pair,confirm,await waitFile(confirm))).id!==id || start!==generation || hostInn!==account) throw Error("Подключение отменено.");
+      await mailRead(true);
+      if (start!==generation || hostInn!==account) throw Error("Подключение отменено.");
+      const allowed=trusted(); allowed[id]=pair.key;
+      localStorage.setItem(hostStore(),JSON.stringify(allowed)); rememberedControls();
+      await signal(done,await seal(pair,done,{id}));
+      setLabel("Телефон подключён через интернет. Оставьте эту вкладку открытой."); serveInternet();
+      setTimeout(()=>signal(done,null).catch(()=>{}),150000);
+    } finally { accepting.delete(offer); signal(answer,null).catch(()=>{}); }
+  }
+
   async function check(cis) {
     if (!validCis(cis)) return pending("Не удалось прочитать код идентификации.");
+    if (internetMode()) {
+      const pair=saved(phoneStore);
+      if (!validPair(pair)) return pending("Нажмите «Подключить телефон» в настройках проверки КИЗ.");
+      activeChecks++;
+      try { return await remoteRequest(pair,cis); } finally { activeChecks--; }
+    }
     if (!session && phone?.readyState !== "open") return pending(validPair(saved(phoneStore)) ?
       "Восстанавливаем связь с компьютером. После подключения нажмите «Повторить проверку»." : "Подключите рабочий компьютер в настройках сканера.");
     const result = session ? await localCheck(cis) : await phoneRequest({cis});
@@ -3272,6 +3470,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   }
   let poll = null;
   async function refreshStatus() {
+    if (internetMode()) return probeInternet();
     if (!session && phone?.readyState !== "open") { showStatus("offline"); return; }
     if (session && !navigator.onLine) { showStatus("unknown"); return; }
     const source = session || phone;
@@ -3316,7 +3515,13 @@ window.createKizVerifier = function ({readOffers, signal}) {
   async function connectPhone() {
     if (connecting) return;
     connecting = true;
-    try { await openPhone(); retryDelay = 5000; }
+    try {
+      if (internetMode()) {
+        if (validPair(saved(phoneStore))) { nextProbe=0; await probeInternet(); }
+        else await enrollInternet();
+      } else await openPhone();
+      retryDelay = 5000;
+    }
     catch (e) {
       nextAttempt = Date.now() + Math.max(retryDelay,e.waitMs || 0);
       retryDelay = Math.min(120000,retryDelay * 2);
@@ -3371,10 +3576,17 @@ window.createKizVerifier = function ({readOffers, signal}) {
     if (!offers.length) throw Error("Сначала нажмите «Подключить телефон» на телефоне, затем повторите здесь.");
     const input = window.prompt("Введите номер подключения с экрана телефона.");
     if (!input) return;
-    const matches = offers.filter(([name]) => name.slice(9,15) === input.trim().toLowerCase());
+    const code=input.trim().toLowerCase();
+    const matches = offers.filter(([name,value]) => {
+      const packet=JSON.parse(value);
+      return packet.internet===1 ? /^[a-f0-9]{4}-[0-9]{8}$/.test(code) && code.slice(0,4)===name.slice(9,13) :
+        name.slice(9,15)===code;
+    });
     if (matches.length !== 1) throw Error("Такого запроса нет. Сверьте номер с экраном телефона.");
     const [offer,value] = matches[0];
-    await answerPhone(offer,JSON.parse(value),null);
+    const packet=JSON.parse(value);
+    if (packet.internet===1) return approveInternet(offer,packet,code);
+    await answerPhone(offer,packet,null);
   }
   async function answerPhone(offer,packet,pair) {
     if (accepting.has(offer)) return;
@@ -3443,6 +3655,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
   async function autoConnect() {
     if (!navigator.onLine || Date.now() < nextAttempt) return;
     if (!session) {
+      if (internetMode()) return;
       if (!document.hidden && !phone && !connecting && validPair(saved(phoneStore)))
         connectPhone().catch(e => setLabel(e.message));
       return;
@@ -3471,7 +3684,7 @@ window.createKizVerifier = function ({readOffers, signal}) {
     disconnectRemembered();
   };
   function disconnectRemembered() {
-    generation++;
+    generation++; remoteSeen=0; nextProbe=0;
     phonePeer?.close();
     for (const peer of hosts) peer.close();
     rememberedControls(); setLabel("Для нового подключения используйте код с телефона.");
@@ -3486,6 +3699,14 @@ window.createKizVerifier = function ({readOffers, signal}) {
       finally { button.disabled = false; }
     };
   }
+  netSwitch.onchange=()=>{
+    localStorage.setItem("cz-internet-mode",netSwitch.checked ? "1" : "0");
+    generation++; phonePeer?.close(); remoteSeen=0; nextProbe=0; nextAttempt=0;
+    setLabel(internetMode() ? (validPair(saved(phoneStore)) ? "Связываемся с компьютером через интернет…" :
+      "Нажмите «Подключить телефон» для первого подключения через интернет.") : "Подключение по локальной сети.");
+    refreshStatus(); autoConnect();
+  };
+  setInterval(serveInternet,4000);
   bind(pairButton,connectPhone); bind(hostButton,allowPhone);
   hostButton.hidden = !session;
   pairButton.hidden = !!session;
@@ -7683,14 +7904,59 @@ window.createKizVerifier = function ({readOffers, signal}) {
     $("czsettings").open = true;
     $("czsettings").querySelector("summary").focus();
   });
+  // Keep verification traffic separate from the larger assembly snapshots and the Sheets export.
+  const routeFile="cz-internet-route.json", mailDescription="kiz-check-internet-v1";
+  let mailRoute=null, routeRead=null;
+  async function getMailRoute(host) {
+    if (!syncCfg.token) throw Error("Включите синхронизацию одного аккаунта на телефоне и компьютере.");
+    const main=await findOrCreateGist(), token=syncCfg.token;
+    if (mailRoute?.main===main && mailRoute.token===token && Date.now()<mailRoute.until) return mailRoute.id;
+    if (routeRead) return routeRead;
+    routeRead=(async()=>{
+      const gist=await gh("/gists/"+main,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+      if (gist.public!==false) throw Error("Для подключения нужна закрытая синхронизация.");
+      let id;
+      if (gist.files?.[routeFile]) {
+        id=JSON.parse(gist.files[routeFile].content).id;
+        if (typeof id!=="string" || !/^[a-f0-9]{20,64}$/i.test(id)) throw Error("Неверная ссылка на почтовый ящик проверки.");
+      } else {
+        if (!host) throw Error("Откройте обновлённую вкладку сканера из Connect на компьютере и повторите проверку.");
+        const box=await gh("/gists",{method:"POST",body:JSON.stringify({description:mailDescription,public:false,
+          files:{"protocol.json":{content:'{"version":1}'}}})});
+        if (box.public!==false || !/^[a-f0-9]{20,64}$/i.test(box.id)) throw Error("Не удалось подготовить передачу через интернет.");
+        id=box.id;
+        await gh("/gists/"+main,{method:"PATCH",body:JSON.stringify({files:{[routeFile]:{content:JSON.stringify({id})}}})});
+      }
+      if (token!==syncCfg.token) throw Error("Аккаунт синхронизации изменился.");
+      mailRoute={main,token,id,until:Date.now()+120000}; return id;
+    })();
+    try { return await routeRead; } finally { routeRead=null; }
+  }
+  function validateMailbox(box,id) {
+    if (box?.id!==id || box.public!==false || box.description!==mailDescription || !box.files?.["protocol.json"])
+      throw Error("Не удалось подтвердить закрытый почтовый ящик проверки.");
+    return box.files;
+  }
+  async function readVerificationMail(host) {
+    const id=await getMailRoute(host);
+    const box=await gh("/gists/"+id,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+    return validateMailbox(box,id);
+  }
+  async function writeVerificationMail(messages,host) {
+    const id=await getMailRoute(host);
+    validateMailbox(await gh("/gists/"+id,{cache:"no-store",signal:AbortSignal.timeout(15000)}),id);
+    const files=Object.fromEntries(Object.entries(messages).map(([key,value])=>[key,value===null ? null : {content:JSON.stringify(value)}]));
+    validateMailbox(await gh("/gists/"+id,{method:"PATCH",signal:AbortSignal.timeout(15000),body:JSON.stringify({files})}),id);
+  }
   const verifier = window.createKizVerifier?.({
+    mailRead:readVerificationMail, mailWrite:writeVerificationMail,
     readOffers: async (background = false) => {
       if (!syncCfg.token) throw Error("Сначала подключите синхронизацию сканера на обоих устройствах.");
       const id = await findOrCreateGist();
       const cached = background && recentSignalGist?.id === id && Date.now() - recentSignalGist.at < 14000;
       const gist = cached ? recentSignalGist.gist : await gh("/gists/" + id, {cache:"no-store"});
       if (gist.public !== false) throw Error("Для подключения нужен секретный gist синхронизации.");
-      return Object.fromEntries(Object.entries(gist.files || {}).filter(([name]) => /^cz-(offer|answer)-[a-f0-9-]+\.json$/.test(name)).map(([name,v]) => [name,v.content]));
+      return Object.fromEntries(Object.entries(gist.files || {}).filter(([name]) => /^cz-(offer|answer|confirm|done)-[a-f0-9-]+\.json$/.test(name)).map(([name,v]) => [name,v.content]));
     },
     signal: async (name,value) => {
       const id = await findOrCreateGist();
