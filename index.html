@@ -76,6 +76,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .cz-status::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
 .cz-status[data-state="online"] { color: var(--ok); background: var(--ok-soft); }
 .cz-status:is([data-state="checking"], [data-state="unknown"], [data-state="update"]) { color: var(--warn); background: var(--warn-soft); }
+.cz-status[data-check-off] { color: var(--muted); background: var(--accent-soft); }
 #scan { flex: 1 1 320px; min-width: 0; font-family: var(--font-mono); font-size: 20px; padding: 12px 14px; border-radius: 10px;
   border: 2px solid var(--accent); background: var(--bg); color: var(--ink); }
 #scan.idle { border-color: var(--err); }
@@ -565,7 +566,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
 
   <div class="bigstat mobonly" id="bigstat"></div>
   <section class="station" aria-live="polite">
-    <button type="button" class="cz-status" id="czstatus" data-state="offline" aria-controls="czsettings" title="Настройки подключения к Честному знаку">Честный знак · Нет подключения</button>
+    <button type="button" class="cz-status" id="czstatus" data-state="offline" aria-controls="czsettings" title="Настройки проверки КИЗ"><span id="czlinkstate">Честный знак · Нет подключения</span><span id="czoffstate" hidden>Проверка ЧЗ отключена</span></button>
     <label class="scope fbsonly" id="scopelabel" hidden>Сборка
       <select id="scope"><option value="all">Все магазины</option><option value="0">Магазин 1</option><option value="1">Магазин 2</option></select>
     </label>
@@ -599,6 +600,8 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
     <summary>Настройки</summary>
     <details id="czsettings" style="margin:8px 0">
       <summary>Проверка КИЗ · Честный знак</summary>
+      <label><input type="checkbox" id="czverify" checked> Проверять КИЗ в Честном знаке</label>
+      <p class="file">Если снять галочку, сканер будет записывать КИЗ без запроса статуса и владельца. Настройка действует на этом устройстве.</p>
       <p id="czconnection" aria-live="polite">Для проверки КИЗ подключите рабочий компьютер.</p>
       <p class="file">На компьютере с электронной подписью запустите Connect.cmd и оставьте открытыми его окно и вкладку сканера. На телефоне откройте свой обычный ярлык и нажмите «Подключить телефон». Код нужен при первом подключении. Затем телефон восстанавливает связь сам. На обоих устройствах включите синхронизацию одного аккаунта. Если телефон и компьютер в разных сетях, на телефоне включите «Проверять через интернет».</p>
       <label hidden><input type="checkbox" id="cznet"> Проверять через интернет (4G/5G)</label>
@@ -788,6 +791,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   <div class="campanel">
     <div class="camstatus" id="camstatus"></div>
     <div class="camsub" id="camsub"></div>
+    <div class="camsub" id="camczoff" hidden>Проверка ЧЗ отключена</div>
     <div class="cammsg" id="cammsg" hidden></div>
     <div class="cambtns"><button type="button" id="torch" hidden>Фонарик</button><button type="button" id="camclose">Закрыть</button></div>
   </div>
@@ -3134,6 +3138,7 @@ var qrcode = function() {
 window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) {
   const label = document.getElementById("czconnection");
   const badge = document.getElementById("czstatus");
+  const verifySwitch = document.getElementById("czverify");
   const hostButton = document.getElementById("czhost");
   const pairButton = document.getElementById("czpair");
   const forgetButton = document.getElementById("czforget");
@@ -3188,7 +3193,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     if (!Object.hasOwn(statusNames,state)) state = "unknown";
     if (badge.dataset.state === state) return;
     badge.dataset.state = state;
-    badge.textContent = "Честный знак · " + statusNames[state];
+    document.getElementById("czlinkstate").textContent = "Честный знак · " + statusNames[state];
     if (session) {
       const hints = {online:"Подключён рабочий компьютер · ИНН " + inn,
         offline:"Откройте Connect на рабочем компьютере и перейдите во вкладку, которую он откроет.",
@@ -3294,7 +3299,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   }
   function currentPhone(pair,start) {
     const stored = saved(phoneStore);
-    return start === generation && internetMode() && stored?.id === pair.id && stored.key === pair.key;
+    return start === generation && verifySwitch.checked && internetMode() && stored?.id === pair.id && stored.key === pair.key;
   }
   async function remoteRequest(pair,cis) {
     const start = generation, id = crypto.randomUUID(), slot = cis ? "check" : "ready";
@@ -3303,7 +3308,8 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     const file = pair.id+"-"+day+"-"+netTab+"-"+slot+".json", input = "in-"+file, output = "out-"+file;
     const stop = Date.now()+65000;
     let timer;
-    const deadline = new Promise((_,reject)=>{ timer=setTimeout(()=>reject(Error("Рабочий компьютер не ответил вовремя. Повторите проверку.")),65000); });
+    const noReply = "За 65 секунд компьютер не ответил. Проверьте Connect и статус синхронизации на компьютере.";
+    const deadline = new Promise((_,reject)=>{ timer=setTimeout(()=>reject(Error(noReply)),65000); });
     deadline.catch(()=>{});
     const bounded = operation => Promise.race([operation,deadline]);
     try {
@@ -3313,6 +3319,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
       await bounded(mailWrite({[input]:packet},false));
       while (currentPhone(pair,start) && Date.now()<stop) {
         await sleep(1800);
+        if (!currentPhone(pair,start)) break;
         const files = await bounded(mailRead(false)), text = files[output]?.content;
         if (!text) continue;
         let reply;
@@ -3323,7 +3330,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
         setLabel("Связь с рабочим компьютером через интернет.");
         return reply.result || pending("Рабочий компьютер не подтвердил проверку.");
       }
-      throw Error("Рабочий компьютер не ответил через интернет. Оставьте Connect и его вкладку открытыми на компьютере.");
+      throw Error(noReply);
     } catch (e) {
       const reason=e.waitMs ? "Сервис связи временно ограничил запросы. Повторите проверку примерно через "+Math.ceil(e.waitMs/60000)+" мин." :
         e.message || "Нет связи с рабочим компьютером.";
@@ -3470,6 +3477,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   }
   let poll = null;
   async function refreshStatus() {
+    if (!session && !verifySwitch.checked) return;
     if (internetMode()) return probeInternet();
     if (!session && phone?.readyState !== "open") { showStatus("offline"); return; }
     if (session && !navigator.onLine) { showStatus("unknown"); return; }
@@ -3655,6 +3663,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   async function autoConnect() {
     if (!navigator.onLine || Date.now() < nextAttempt) return;
     if (!session) {
+      if (!verifySwitch.checked) return;
       if (internetMode()) return;
       if (!document.hidden && !phone && !connecting && validPair(saved(phoneStore)))
         connectPhone().catch(e => setLabel(e.message));
@@ -6223,7 +6232,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     if (!applyingRemote) queueSync(1500);
   }
   function rateLimitError(waitMs) {
-    const e = new Error("GitHub временно ограничил частоту обновлений. Синхронизация продолжится сама примерно через " + Math.ceil(waitMs / 60000) + " мин. Сканировать можно дальше — всё сохраняется на устройстве.");
+    const e = new Error("GitHub временно ограничил запросы. Синхронизация продолжится сама примерно через " + Math.ceil(waitMs / 60000) + " мин. Уже собранные товары сохранены на устройстве.");
     e.waitMs = waitMs;
     return e;
   }
@@ -7861,6 +7870,34 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   }
 
   let checkVersion = 0, checking = false, retryCheck = null;
+  const verificationKey = "kiz-cz-verify-enabled-v1";
+  const verificationSwitch = $("czverify");
+  function savedVerificationMode() {
+    try { return localStorage.getItem(verificationKey) !== "0"; } catch { return true; }
+  }
+  function applyVerificationMode(enabled) {
+    const needsRescan = !$("czwait").hidden;
+    clearCheck();
+    verificationSwitch.checked = enabled;
+    $("czstatus").toggleAttribute("data-check-off", !enabled);
+    $("czlinkstate").hidden = !enabled;
+    $("czoffstate").hidden = enabled;
+    $("camczoff").hidden = enabled;
+    if (needsRescan) note("warn", "Режим проверки изменён. Отсканируйте этот КИЗ ещё раз.");
+    camUpdate();
+  }
+  applyVerificationMode(savedVerificationMode());
+  verificationSwitch.addEventListener("change", () => {
+    const enabled = verificationSwitch.checked;
+    applyVerificationMode(enabled);
+    try { localStorage.setItem(verificationKey, enabled ? "1" : "0"); }
+    catch { note("warn", "Режим изменён на эту сессию. Браузер не сохранил настройку."); }
+  });
+  window.addEventListener("storage", e => {
+    if (e.key !== verificationKey && e.key !== null) return;
+    const enabled = savedVerificationMode();
+    if (verificationSwitch.checked !== enabled) applyVerificationMode(enabled);
+  });
   function clearCheck() {
     checkVersion++;
     checking = false;
@@ -7870,6 +7907,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   async function checkForAssembly(cis, context, accept) {
     if (checking) return;
     if (!/^01\d{14}21[!-~]{1,20}$/.test(cis)) return fail("Не удалось прочитать КИЗ. Отсканируйте Data Matrix целиком.");
+    if (!verificationSwitch.checked) { accept(); camUpdate(); return; }
     const version = ++checkVersion, target = context();
     checking = true;
     hideMsg();
