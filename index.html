@@ -771,6 +771,7 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         <input id="cloudkey" type="password" aria-label="Ключ Amvera" autocomplete="off" placeholder="Ключ Amvera">
         <button type="button" id="cloudon" class="primary">Подключить Amvera</button>
       </div>
+      <p class="file" id="cloudconnectinfo" role="status"></p>
       <p class="file">Токен GitHub используется для прежнего подключения и выгрузки реестра коробов в таблицу.</p>
       <div class="row">
         <input id="synctoken" type="password" autocomplete="off" placeholder="Токен GitHub (ghp_… или github_pat_…)">
@@ -6687,6 +6688,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     cloudSent = -1;
     $("cloudurl").value = cloud.url || "";
     $("cloudkey").value = cloud.key ? "••••••••" : "";
+    $("cloudconnectinfo").textContent = "";
     $("diskarchive").hidden = !cloud.key;
     $("archivefiles").replaceChildren();
     $("archivemore").hidden = true;
@@ -6716,7 +6718,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     let delay = 3000;
     cloudBusy = true;
     try {
-      const state = await cloudRequest("sync" + (cloudState ? "?revision=" + cloudState.revision : ""), {}, settings);
+      const state = await cloudRequest("sync" + (cloudState ? "?revision=" + cloudState.revision : ""), {}, settings, 90000);
       if (cloud !== settings) return;
       if (state.files) {
         const remote = await readSyncFiles(state.files);
@@ -6729,7 +6731,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
         const files = gistFiles(doc, cloudState.remote);
         if (Object.keys(files).length) {
           const saved = JSON.parse(JSON.stringify(doc));
-          await cloudRequest("sync", { method: "PUT", body: JSON.stringify({ revision: state.revision, files }) }, settings);
+          await cloudRequest("sync", { method: "PUT", body: JSON.stringify({ revision: state.revision, files }) }, settings, 90000);
           if (cloud !== settings) return;
           cloudState = { revision: state.revision + 1, remote: saved };
         }
@@ -6805,17 +6807,25 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     $("cloudurl").value = cloud.url || (location.hostname.endsWith(".github.io") ? "" : location.origin);
     $("cloudkey").value = cloud.key ? "••••••••" : "";
     $("diskarchive").hidden = !cloud.key;
-    $("cloudon").addEventListener("click", async () => {
+    const connect = $("cloudon"), connectionInfo = $("cloudconnectinfo");
+    connect.addEventListener("click", async () => {
+      connect.disabled = true;
+      connectionInfo.textContent = "Подключаемся к Amvera…";
       try {
         const url = new URL($("cloudurl").value);
         if (url.protocol !== "https:" || url.username || url.password) throw Error("Введите HTTPS-адрес Amvera.");
         const value = $("cloudkey").value.trim(), key = value === "••••••••" ? cloud.key : value;
         if (!key || key.length < 32) throw Error("Введите ключ Amvera.");
         const settings = { url: url.origin, key };
-        await cloudRequest("sync", {}, settings);
+        await cloudRequest("verification/offers", {}, settings, 30000);
         setCloud(settings);
+        connectionInfo.textContent = "Amvera подключена. Первая синхронизация может занять до 90 секунд.";
         syncNow();
-      } catch (error) { $("syncinfo").textContent = error.message; }
+      } catch (error) {
+        connectionInfo.textContent = error.name === "TimeoutError"
+          ? "Amvera не ответила за 30 секунд. Попробуйте другую сеть и повторите подключение."
+          : error.message;
+      } finally { connect.disabled = false; }
     });
     window.addEventListener("online", syncNow);
     $("diskarchive").addEventListener("toggle", () => { if ($("diskarchive").open) listArchive(); });
