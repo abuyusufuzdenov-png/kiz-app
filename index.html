@@ -765,7 +765,13 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
   <details class="syncbox" id="syncbox">
     <summary>Синхронизация телефона и компьютера <span id="syncstate" class="chip wait">выключена</span></summary>
     <div class="syncbody">
-      <p class="file">Данные хранятся в вашем секретном гисте на GitHub. На каждом устройстве один раз вставьте один и тот же токен GitHub. Сканы сохраняются на устройстве сразу, а изменения отправляются вместе не чаще раза в минуту. На другом устройстве они обычно появляются в течение 75 секунд при открытом приложении и доступном интернете.</p>
+      <p class="file">Укажите одинаковые адрес и ключ Amvera на телефоне и компьютере. При обрыве связи сканер повторит отправку.</p>
+      <div class="row">
+        <input id="cloudurl" type="url" aria-label="Адрес Amvera" placeholder="https://…amvera.io">
+        <input id="cloudkey" type="password" aria-label="Ключ Amvera" autocomplete="off" placeholder="Ключ Amvera">
+        <button type="button" id="cloudon" class="primary">Подключить Amvera</button>
+      </div>
+      <p class="file">Токен GitHub используется для прежнего подключения и выгрузки реестра коробов в таблицу.</p>
       <div class="row">
         <input id="synctoken" type="password" autocomplete="off" placeholder="Токен GitHub (ghp_… или github_pat_…)">
         <button type="button" id="syncon" class="primary">Подключить</button>
@@ -773,6 +779,21 @@ body[data-mode="ozon"] #flash.warn { background: rgba(126, 82, 0, .94); }
         <button type="button" id="syncoff">Отключить на этом устройстве</button>
       </div>
       <p class="file" id="syncinfo"></p>
+    </div>
+  </details>
+  <details class="syncbox" id="diskarchive" hidden>
+    <summary>Архив УПД и КИЗ на Яндекс Диске</summary>
+    <div class="syncbody">
+      <p class="file">Сформированные здесь УПД и файлы КИЗ сохраняются в архив при доступной связи. Ранее сохранённые файлы можно добавить вручную.</p>
+      <div class="row">
+        <input id="archivefile" type="file" aria-label="Файл для архива" accept=".xml,.zip,.txt,.csv,.xlsx,.pdf,.sig">
+        <button type="button" id="archiveupload">Добавить файл</button>
+        <button type="button" id="archiverefresh">Обновить список</button>
+      </div>
+      <label>Найти файл <input id="archivesearch" type="search" placeholder="Номер УПД, поставка или артикул"></label>
+      <p class="file" id="archiveinfo" role="status"></p>
+      <ul id="archivefiles"></ul>
+      <button type="button" id="archivemore" hidden>Показать ещё</button>
     </div>
   </details>
 
@@ -5850,6 +5871,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
       }
       if (!downloads) return fail("Скачивание недоступно в этом окне.");
       await downloads.save({ filename, data });
+      archiveExport(filename, data);
       note("ok", "УПД сохранён: " + lines + " строк, " + total + " КИЗ. В СБИС: создайте реализацию → вкладка «Документы» → «Добавить» → выберите этот файл → «Разобрать» → «Универсальный передаточный документ».");
     } catch (err) {
       if (err && err.code === "declined") note("warn", "Скачивание отменено.");
@@ -5902,6 +5924,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     try {
       if (mode === "fbs") filename = shopFileLabel(docShop) + " " + filename;
       await downloads.save({ filename, data });
+      archiveExport(filename, data);
       note("ok", "Сохранено: " + filename + ". В СБИС откройте строку " + g.article + " → Коды → «загрузить из файла».");
     } catch (err) {
       if (err && err.code === "declined") note("warn", "Скачивание отменено.");
@@ -5953,7 +5976,9 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
       const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
       const name = "Коды для УПД " + (mode === "fbo" ? "FBO " + stamp() : shopFileLabel(docShop) + " " + docShop.fileName.replace(/\.xlsx?$/i, "")) + ".xlsx";
       if (!downloads) return fail("Скачивание недоступно в этом браузере.");
-      await downloads.save({ filename: name, data: new Blob([out]) });
+      const data = new Blob([out]);
+      await downloads.save({ filename: name, data });
+      archiveExport(name, data);
       note("ok", "Файл с кодами для УПД сохранён.");
     } catch (err) {
       if (err && err.code === "declined") note("warn", "Скачивание отменено.");
@@ -6221,6 +6246,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     return Number(syncCfg.blockedUntil) || 0;
   }
   function queueSync(delay = 0) {
+    if (cloud.key) { queueCloud(delay); return; }
     if (!SYNC_OK || !syncCfg.token) return;
     const due = Math.max(Date.now() + delay, lastRead + POLL_GAP, syncBlockedUntil());
     if (syncTimer !== null && syncTimerAt <= due && syncTimerAt >= syncBlockedUntil()) return;
@@ -6229,7 +6255,9 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     syncTimer = setTimeout(() => { syncTimer = null; syncTimerAt = 0; syncNow(); }, Math.max(0, due - Date.now()));
   }
   function scheduleSync() {
-    if (!applyingRemote) queueSync(1500);
+    if (applyingRemote) return;
+    if (cloud.key) cloudChange++;
+    queueSync(1500);
   }
   function rateLimitError(waitMs) {
     const e = new Error("GitHub временно ограничил запросы. Синхронизация продолжится сама примерно через " + Math.ceil(waitMs / 60000) + " мин. Уже собранные товары сохранены на устройстве.");
@@ -6416,8 +6444,14 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     return files;
   }
   async function registerSource() {
-    await resolveGists();
-    const id=await findOrCreateGist(), state=await readGist(id);
+    let state;
+    if (cloud.key) {
+      await discoverMirrors();
+      state = localDoc();
+    } else {
+      await resolveGists();
+      state = await readGist(await findOrCreateGist());
+    }
     if (!state?.boxRegister) { scheduleSync(); throw Error("Дождитесь отметки «синхронизировано» и нажмите ещё раз."); }
     if (!registerTargets.length) {
       const content=mirrorContent(state.boxRegister);
@@ -6447,6 +6481,31 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     lastMirror=content;
   }
   let lastResolve = 0;
+  let mirrorDiscoveryAt = 0, cloudMirrorBusy = false;
+  async function discoverMirrors() {
+    const mirrors = [];
+    for (let page = 1; page <= 5; page++) {
+      const list = await gh("/gists?per_page=100&page=" + page, { cache: "no-store" });
+      mirrors.push(...list.filter(isRegisterGist));
+      if (list.length < 100) break;
+    }
+    registerTargets = mirrors.sort((a,b) => a.id.localeCompare(b.id));
+    mirrorDiscoveryAt = Date.now();
+  }
+  async function refreshCloudMirror() {
+    if (!syncCfg.token || cloudMirrorBusy || syncBlockedUntil() > Date.now()) return;
+    cloudMirrorBusy = true;
+    try {
+      if (Date.now() - mirrorDiscoveryAt >= RESOLVE_GAP) {
+        mirrorDiscoveryAt = Date.now();
+        await discoverMirrors();
+      }
+      if (registerTargets.length && Date.now() - mirrorAt >= PATCH_GAP)
+        await updateRegisterMirror({ rows: registerRows(true) });
+    } catch {
+      $("regmessage").textContent = "Копия для таблицы ожидает связи. Сканер повторит отправку.";
+    } finally { cloudMirrorBusy = false; }
+  }
   // Two devices connecting at about the same time may each create a gist. Every device always uses the OLDEST one
   // and pulls in the contents of any extra ones, so they all end up in the same place.
   async function resolveGists() {
@@ -6503,6 +6562,10 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   async function readGist(id) {
     const g = await gh("/gists/" + id, { cache: "no-store" });
     if (id === syncCfg.gist && g.public === false) recentSignalGist = {id,at:Date.now(),gist:g};
+    return readSyncFiles(g.files);
+  }
+  async function readSyncFiles(files) {
+    const g = {files};
     const f = g.files && g.files[GIST_FILE];
     if (!f) return null;
     async function readFile(file) {
@@ -6533,6 +6596,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     return doc;
   }
   async function syncNow() {
+    if (cloud.key) return syncCloud();
     if (!SYNC_OK || !syncCfg.token) return;
     const pause = syncBlockedUntil() - Date.now();
     if (pause > 0) {
@@ -6585,8 +6649,8 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   function initSync() {
     if (!SYNC_OK) { $("syncbox").hidden = true; return; }
     if (syncCfg.token) { $("synctoken").value = "••••••••"; syncStatus("wait", "подключена"); syncNow(); }
-    setInterval(() => { if (syncCfg.token && !document.hidden) syncNow(); }, POLL_GAP);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && syncCfg.token) syncNow(); });
+    setInterval(() => { if (syncCfg.token && !cloud.key && !document.hidden) syncNow(); }, POLL_GAP);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
     $("syncon").addEventListener("click", () => {
       const t = $("synctoken").value.trim();
       if (!t || t.startsWith("•")) return fail("Вставьте токен GitHub в поле.");
@@ -6595,12 +6659,178 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
       note("ok", "Синхронизация подключена. Сделайте то же на другом устройстве с этим же токеном.");
       syncNow();
     });
-    $("syncnow").addEventListener("click", () => { if (!syncCfg.token) return fail("Сначала подключите синхронизацию токеном."); syncNow(); });
+    $("syncnow").addEventListener("click", () => { if (!syncCfg.token && !cloud.key) return fail("Сначала подключите синхронизацию."); syncNow(); });
     $("syncoff").addEventListener("click", () => {
+      if (cloud.key) { setCloud({}); syncNow(); return; }
       syncCfg = { token: "", gist: "" }; saveSyncCfg();
       $("synctoken").value = ""; syncStatus("wait", "выключена"); $("syncinfo").textContent = "";
       note("warn", "Синхронизация на этом устройстве отключена. Данные на устройстве остались.");
     });
+  }
+
+  const CLOUD_STORE = "kiz-amvera-v1";
+  let cloud = {}, cloudTimer, cloudDue = Infinity, cloudBusy = false, cloudChange = 0, cloudSent = -1, cloudState = null;
+  let archiveNext = null, archiveListBusy = false;
+  try { cloud = JSON.parse(localStorage.getItem(CLOUD_STORE) || "{}") || {}; } catch {}
+
+  function queueCloud(delay) {
+    const due = Date.now() + delay;
+    if (cloudDue <= due) return;
+    clearTimeout(cloudTimer);
+    cloudDue = due;
+    cloudTimer = setTimeout(syncCloud, delay);
+  }
+  function setCloud(settings) {
+    localStorage.setItem(CLOUD_STORE, JSON.stringify(settings));
+    cloud = settings;
+    cloudState = null;
+    cloudSent = -1;
+    $("cloudurl").value = cloud.url || "";
+    $("cloudkey").value = cloud.key ? "••••••••" : "";
+    $("diskarchive").hidden = !cloud.key;
+    $("archivefiles").replaceChildren();
+    $("archivemore").hidden = true;
+    $("archiveinfo").textContent = "";
+    syncStatus("wait", cloud.key ? "подключение…" : "выключена");
+    $("syncinfo").textContent = "";
+  }
+  async function cloudRequest(path, options = {}, settings = cloud, timeout = 12000) {
+    const reply = await fetch(settings.url + "/api/" + path, {
+      ...options, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(timeout),
+      headers: { Authorization: "Bearer " + settings.key }
+    });
+    const result = await reply.json();
+    if (!reply.ok) throw Object.assign(new Error(result.error || "Сервер недоступен."), { status: reply.status });
+    return result;
+  }
+  async function syncCloud() {
+    clearTimeout(cloudTimer);
+    cloudDue = Infinity;
+    if (!cloud.key || cloudBusy) return;
+    if (navigator.onLine === false) {
+      syncStatus("wait", "нет интернета");
+      $("syncinfo").textContent = "Изменения ждут отправки.";
+      return;
+    }
+    const settings = cloud;
+    let delay = 3000;
+    cloudBusy = true;
+    try {
+      const state = await cloudRequest("sync" + (cloudState ? "?revision=" + cloudState.revision : ""), {}, settings);
+      if (cloud !== settings) return;
+      if (state.files) {
+        const remote = await readSyncFiles(state.files);
+        if (remote) { await mergeRemote(remote); render(); }
+        if (cloud !== settings) return;
+        cloudState = { ...state, remote };
+      }
+      if (state.files || cloudChange !== cloudSent) {
+        const change = cloudChange, doc = localDoc();
+        const files = gistFiles(doc, cloudState.remote);
+        if (Object.keys(files).length) {
+          const saved = JSON.parse(JSON.stringify(doc));
+          await cloudRequest("sync", { method: "PUT", body: JSON.stringify({ revision: state.revision, files }) }, settings);
+          if (cloud !== settings) return;
+          cloudState = { revision: state.revision + 1, remote: saved };
+        }
+        cloudSent = change;
+        if (cloudChange !== cloudSent) delay = 250;
+      }
+      syncStatus("ok", "синхронизировано " + new Date().toLocaleTimeString("ru-RU"));
+      $("syncinfo").textContent = "";
+      refreshCloudMirror();
+    } catch (error) {
+      if (cloud !== settings) return;
+      if (error.status === 409) { cloudState = null; delay = 250 + Math.random() * 500; }
+      else {
+        syncStatus("wait", "ожидает связи");
+        $("syncinfo").textContent = "Amvera: " + error.message + " Сканер повторит отправку.";
+        delay = 5000;
+      }
+    } finally {
+      cloudBusy = false;
+      if (cloud.key && !document.hidden) queueCloud(cloud !== settings ? 0 : delay);
+    }
+  }
+  async function uploadArchive(name, data) {
+    const settings = cloud;
+    await cloudRequest("archive?name=" + encodeURIComponent(name), { method: "PUT", body: data }, settings, 65000);
+    if (cloud === settings) {
+      $("archiveinfo").textContent = "Сохранено на Яндекс Диске: " + name;
+      if ($("diskarchive").open) listArchive();
+    }
+  }
+  function archiveExport(name, data) {
+    if (!cloud.key) return;
+    uploadArchive(name, data).catch(error => {
+      $("diskarchive").open = true;
+      $("archiveinfo").textContent = "Файл скачан. Копия на Яндекс Диске: " + error.message + " Добавьте скачанный файл после восстановления связи.";
+    });
+  }
+  function filterArchive() {
+    const query = $("archivesearch").value.trim().toLocaleLowerCase("ru-RU");
+    for (const item of $("archivefiles").children)
+      item.hidden = !item.textContent.toLocaleLowerCase("ru-RU").includes(query);
+  }
+  async function listArchive(append = false) {
+    if (archiveListBusy || !cloud.key) return;
+    const settings = cloud;
+    archiveListBusy = true;
+    try {
+      const { files, next } = await cloudRequest("archive?offset=" + (append ? archiveNext : 0), {}, settings);
+      if (cloud !== settings) return;
+      if (!append) $("archivefiles").replaceChildren();
+      for (const file of files) {
+        const item = document.createElement("li"), button = document.createElement("button");
+        button.type = "button";
+        button.textContent = file.name;
+        button.addEventListener("click", async () => {
+          try {
+            const { href } = await cloudRequest("archive?name=" + encodeURIComponent(file.name), {}, settings);
+            if (cloud === settings) location.assign(href);
+          } catch (error) { $("archiveinfo").textContent = error.message; }
+        });
+        item.append(button);
+        if (file.created) item.append(" · " + new Date(file.created).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" }));
+        $("archivefiles").append(item);
+      }
+      archiveNext = next;
+      $("archivemore").hidden = next === null;
+      filterArchive();
+    } catch (error) {
+      if (cloud === settings) $("archiveinfo").textContent = error.message;
+    } finally { archiveListBusy = false; }
+  }
+  function initCloud() {
+    $("cloudurl").value = cloud.url || (location.hostname.endsWith(".github.io") ? "" : location.origin);
+    $("cloudkey").value = cloud.key ? "••••••••" : "";
+    $("diskarchive").hidden = !cloud.key;
+    $("cloudon").addEventListener("click", async () => {
+      try {
+        const url = new URL($("cloudurl").value);
+        if (url.protocol !== "https:" || url.username || url.password) throw Error("Введите HTTPS-адрес Amvera.");
+        const value = $("cloudkey").value.trim(), key = value === "••••••••" ? cloud.key : value;
+        if (!key || key.length < 32) throw Error("Введите ключ Amvera.");
+        const settings = { url: url.origin, key };
+        await cloudRequest("sync", {}, settings);
+        setCloud(settings);
+        syncNow();
+      } catch (error) { $("syncinfo").textContent = error.message; }
+    });
+    window.addEventListener("online", syncNow);
+    $("diskarchive").addEventListener("toggle", () => { if ($("diskarchive").open) listArchive(); });
+    $("archiverefresh").addEventListener("click", () => listArchive());
+    $("archivemore").addEventListener("click", () => listArchive(true));
+    $("archivesearch").addEventListener("input", filterArchive);
+    $("archiveupload").addEventListener("click", async () => {
+      const input = $("archivefile"), file = input.files[0], button = $("archiveupload");
+      if (!file) { $("archiveinfo").textContent = "Выберите файл."; return; }
+      button.disabled = true;
+      try { await uploadArchive(file.name, file); input.value = ""; }
+      catch (error) { $("archiveinfo").textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+    if (cloud.key) queueCloud(0);
   }
 
   // ---------- camera ----------
@@ -7976,11 +8206,13 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
     return box.files;
   }
   async function readVerificationMail(host) {
+    if (cloud.key) return cloudRequest("verification/mail");
     const id=await getMailRoute(host);
     const box=await gh("/gists/"+id,{cache:"no-store",signal:AbortSignal.timeout(15000)});
     return validateMailbox(box,id);
   }
   async function writeVerificationMail(messages,host) {
+    if (cloud.key) return cloudRequest("verification/mail", { method: "PUT", body: JSON.stringify(messages) });
     const id=await getMailRoute(host);
     validateMailbox(await gh("/gists/"+id,{cache:"no-store",signal:AbortSignal.timeout(15000)}),id);
     const files=Object.fromEntries(Object.entries(messages).map(([key,value])=>[key,value===null ? null : {content:JSON.stringify(value)}]));
@@ -7989,6 +8221,10 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   const verifier = window.createKizVerifier?.({
     mailRead:readVerificationMail, mailWrite:writeVerificationMail,
     readOffers: async (background = false) => {
+      if (cloud.key) {
+        const files = await cloudRequest("verification/offers");
+        return Object.fromEntries(Object.entries(files).map(([name, file]) => [name, file.content]));
+      }
       if (!syncCfg.token) throw Error("Сначала подключите синхронизацию сканера на обоих устройствах.");
       const id = await findOrCreateGist();
       const cached = background && recentSignalGist?.id === id && Date.now() - recentSignalGist.at < 14000;
@@ -7997,6 +8233,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
       return Object.fromEntries(Object.entries(gist.files || {}).filter(([name]) => /^cz-(offer|answer|confirm|done)-[a-f0-9-]+\.json$/.test(name)).map(([name,v]) => [name,v.content]));
     },
     signal: async (name,value) => {
+      if (cloud.key) return cloudRequest("verification/offers", { method: "PUT", body: JSON.stringify({[name]: value || null}) });
       const id = await findOrCreateGist();
       await gh("/gists/" + id, {method:"PATCH",body:JSON.stringify({files:{[name]:value ? {content:JSON.stringify(value)} : null}})});
     }
@@ -8017,7 +8254,7 @@ window.createKizVerifier = function ({readOffers, signal, mailRead, mailWrite}) 
   if (shops.every((s) => s.demo)) shops[0].rows = DEMO_ROWS.map((r) => Object.assign({}, r));
   render();
   if (!matchMedia("(pointer: coarse)").matches) $("optsbox").open = true;
-  archiveReady.then(()=>{ render(); initSync(); });
+  archiveReady.then(()=>{ render(); initSync(); initCloud(); });
   function openLinkedBox() { if (location.hash.startsWith("#wb-box=")) readBoxLink(boxBase + location.hash); }
   window.addEventListener("hashchange",openLinkedBox);
   openLinkedBox();
